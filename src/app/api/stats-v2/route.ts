@@ -383,9 +383,9 @@ const coberturaSql = `
         CASE WHEN COUNT(DISTINCT NULLIF(UPPER(TRIM(departamento)), '')) > 1
           THEN 'TERRITORIO EN CONFLICTO'
           ELSE MIN(NULLIF(UPPER(TRIM(departamento)), '')) END AS departamento,
-        CASE WHEN COUNT(DISTINCT NULLIF(UPPER(TRIM(localidad)), '')) > 1
+        CASE WHEN COUNT(DISTINCT NULLIF(UPPER(TRIM(COALESCE(NULLIF(TRIM(ciudad), ''), localidad))), '')) > 1
           THEN 'LOCALIDAD EN CONFLICTO'
-          ELSE MIN(NULLIF(UPPER(TRIM(localidad)), '')) END AS localidad,
+          ELSE MIN(NULLIF(UPPER(TRIM(COALESCE(NULLIF(TRIM(ciudad), ''), localidad))), '')) END AS localidad,
         MIN(TRIM(nombre)) AS nombre
       FROM public.efectores_sisa
       WHERE NULLIF(TRIM(codigo_sisa), '') IS NOT NULL
