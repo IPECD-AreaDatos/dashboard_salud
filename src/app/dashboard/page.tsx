@@ -633,7 +633,11 @@ function SeguimientoPageContent() {
       "Paciente / Embarazada": p.nombre,
       "DNI": p.dni,
       "Fecha Probable Parto (FPP)": p.fpp ? new Date(p.fpp).toLocaleDateString('es-AR') : 'Sin Registro',
-      "Edad Gestacional Actual": p.eg_actual ? `${p.eg_actual} semanas` : 'S/D',
+      "Edad Gestacional Actual": vistaFppCumplida || (p.dias_fpp_cumplida && p.dias_fpp_cumplida > 0)
+        ? "> 40 semanas"
+        : p.eg_actual
+          ? `${p.eg_actual} semanas`
+          : 'S/D',
       "Último Control Médico": p.ult_control ? new Date(p.ult_control).toLocaleDateString('es-AR') : 'Sin Registro',
       "Días desde Último Control": p.dias === 999 ? 'Sin controles' : `${p.dias} días`,
       "Último Contacto Logrado": p.fecha_ultimo_contacto ? new Date(p.fecha_ultimo_contacto).toLocaleDateString('es-AR') : 'S/D',
@@ -1364,7 +1368,11 @@ function SeguimientoPageContent() {
                             )}
                           </td>
                           <td className={classesForStyle({ color: '#475569', textAlign: 'center' })}>
-                            {p.eg_actual ? `${p.eg_actual}s` : "-"}
+                            {vistaFppCumplida || (p.dias_fpp_cumplida && p.dias_fpp_cumplida > 0)
+                              ? "> 40s"
+                              : p.eg_actual
+                                ? `${p.eg_actual}s`
+                                : "-"}
                           </td>
                           <td>
                             <div className={classesForStyle({ display: 'flex', flexDirection: 'column', gap: '4px' })}>

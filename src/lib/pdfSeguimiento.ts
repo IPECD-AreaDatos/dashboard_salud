@@ -90,7 +90,11 @@ export async function generarReporteSeguimientoPDF(props: ReporteSeguimientoProp
     const proxTurnoTxt = fechaTurno ? new Date(fechaTurno).toLocaleDateString("es-AR") : "Sin Turno";
     const telTxt = cleanText(p.telefono);
     const egVal = p.eg_actual ?? p.semanas_gestacion;
-    const egTxt = egVal !== null && egVal !== undefined ? `${Number(egVal)}s` : "-";
+    const egTxt = p.dias_fpp_cumplida && p.dias_fpp_cumplida > 0
+      ? "> 40s"
+      : egVal !== null && egVal !== undefined
+        ? `${Number(egVal)}s`
+        : "-";
 
     return [
       cleanText(p.nombre || p.paciente),
