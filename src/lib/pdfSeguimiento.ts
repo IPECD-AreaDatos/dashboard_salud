@@ -82,12 +82,15 @@ export async function generarReporteSeguimientoPDF(props: ReporteSeguimientoProp
   // 3. Tabla Nominal (AutoTable)
   const tableRows = pacientes.map((p) => {
     const fppTxt = p.fpp ? new Date(p.fpp).toLocaleDateString("es-AR") : "-";
-    const ultCtrlTxt = p.ultimo_control ? new Date(p.ultimo_control).toLocaleDateString("es-AR") : "Sin Registro";
-    const diasTxt = p.dias !== null && p.dias !== undefined ? `${p.dias} d` : "S/D";
+    const fechaCtrl = p.ult_control || p.ultimo_control;
+    const ultCtrlTxt = fechaCtrl ? new Date(fechaCtrl).toLocaleDateString("es-AR") : "Sin Registro";
+    const diasTxt = p.dias !== null && p.dias !== undefined && p.dias !== 999 ? `${p.dias} d` : "Sin datos";
     const ultContactoTxt = p.fecha_ultimo_contacto ? new Date(p.fecha_ultimo_contacto).toLocaleDateString("es-AR") : "Sin contacto";
-    const proxTurnoTxt = p.proximo_turno ? new Date(p.proximo_turno).toLocaleDateString("es-AR") : "Sin Turno";
+    const fechaTurno = p.fecha_proximo_turno || p.proximo_turno;
+    const proxTurnoTxt = fechaTurno ? new Date(fechaTurno).toLocaleDateString("es-AR") : "Sin Turno";
     const telTxt = cleanText(p.telefono);
-    const egTxt = p.semanas_gestacion ? `${Number(p.semanas_gestacion).toFixed(1)}s` : "-";
+    const egVal = p.eg_actual ?? p.semanas_gestacion;
+    const egTxt = egVal !== null && egVal !== undefined ? `${Number(egVal)}s` : "-";
 
     return [
       cleanText(p.nombre || p.paciente),
@@ -154,6 +157,11 @@ export async function generarReporteSeguimientoPDF(props: ReporteSeguimientoProp
       // Semáforo en la columna Atraso (días)
       if (dataCell.section === "body" && dataCell.column.index === 5) {
         const val = String(dataCell.cell.raw);
+        if (val === "Sin datos") {
+          dataCell.cell.styles.textColor = PDF_COLORS.muted;
+          dataCell.cell.styles.fontStyle = "normal";
+          return;
+        }
         const diasNum = parseInt(val);
         if (!isNaN(diasNum)) {
           if (diasNum > 60) {

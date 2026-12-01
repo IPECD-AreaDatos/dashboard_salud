@@ -23,7 +23,7 @@ export async function GET(request: Request) {
       FROM pacientes_gold p
       WHERE p.dni = $1
         AND embarazo_en_curso = true
-        AND fecha_probable_parto >= CURRENT_DATE
+        AND fecha_probable_parto >= (CURRENT_DATE - INTERVAL '30 days')
         AND en_red_perinatal_msp = true
       LIMIT 1
     `;

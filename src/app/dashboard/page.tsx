@@ -23,6 +23,7 @@ interface Paciente {
   nombre: string;
   telefono: string;
   fpp: string;
+  dias_fpp_cumplida?: number;
   ult_control: string;
   dias: number;
   // Cambiamos 'contactada' por el dato real que traeremos de la tabla seguimientos
@@ -113,6 +114,9 @@ function SeguimientoPageContent() {
   const isRestrictedRole = userRole === 'Centro de Salud' || userRole === 'Maternidad';
   const isSupervisora = userRole === 'Supervisora';
 
+  const isCentroSalud = userRole === 'Centro de Salud';
+  const [vistaFppCumplida, setVistaFppCumplida] = useState(false);
+
   const verColumnasAmpliadas = !isSupervisora && (userRole === 'Administrador' || userRole === 'Coordinador' || userRole?.toLowerCase() === 'lectura' || userRole === 'Maternidad');
   const tableColumnCount = verColumnasAmpliadas ? 18 : 9;
 
@@ -154,6 +158,10 @@ function SeguimientoPageContent() {
     // Armamos el detalle exacto de todos los filtros aplicados en el servidor
     const partesFiltro = [];
 
+    if (vistaFppCumplida) { // 👈 1. Aclara en el PDF que es la nómina de FPP cumplida
+      partesFiltro.push("FPP Cumplida (últimos 30 días — control preventivo)");
+    }
+
     if (soloPorVencer) {
       partesFiltro.push("Por Vencer sin Turno (≤ 10 días)");
     } else if (aplicadoAtrasados === "Si") {
@@ -187,9 +195,9 @@ function SeguimientoPageContent() {
     const propsPDF = {
       institucion: nombreInstitucionReal,
       filtrosTexto: partesFiltro.join(" · "),
-      pacientes: pacientes, // 👈 Usamos 'pacientes' que ya trae todos los filtros aplicados de la API
-      totalEncontradas: pacientes.length,
-      totalRegistradas: totalGlobal || pacientes.length,
+      pacientes: sortedPacientes, // 👈 Usa exactamente lo que ves en la tabla (10)
+      totalEncontradas: sortedPacientes.length,
+      totalRegistradas: vistaFppCumplida ? sortedPacientes.length : (totalGlobal || sortedPacientes.length),
       usuarioGenerador: `${session?.user?.username || session?.user?.name} (${userRole || ""})`,
     };
 
@@ -387,18 +395,20 @@ function SeguimientoPageContent() {
     setSugerencias([]);
     setMostrarSugerencias(false);
 
+    const atrasadosDefault = vistaFppCumplida ? "Todas" : "Si";
+
     // Restauramos estado del formulario
     setFilterRiesgo("Todas");
-    setFilterAtrasados("Si");
+    setFilterAtrasados(atrasadosDefault);
     setFilterTrimestre("Todos");
 
     // Restauramos etiquetas del resumen
     setAplicadoRiesgo("Todas");
-    setAplicadoAtrasados("Si");
+    setAplicadoAtrasados(atrasadosDefault);
     setAplicadoTrimestre("Todos");
 
     // Pasamos los valores directo para no depender del estado que aún no se actualizó
-    fetchPacientes("", false, undefined, "Todos", "Todas", "Si", undefined, true);
+    fetchPacientes("", false, undefined, "Todos", "Todas", atrasadosDefault, undefined, !vistaFppCumplida, undefined, false,  vistaFppCumplida);
   };
 
   // Limpia el filtro de establecimiento y relanza la búsqueda con todos los centros
@@ -447,7 +457,8 @@ function SeguimientoPageContent() {
     excluirDerivadasDirecto?: boolean,
     esCargaInicial: boolean = false,
     tipoGrupoDirecto?: string,
-    porVencerDirecto?: boolean // 👈 Nuevo argumento
+    porVencerDirecto?: boolean,
+    fppCumplidaDirecto?: boolean
   ) => {
     setLoading(true);
     try {
@@ -461,6 +472,7 @@ function SeguimientoPageContent() {
         : excluirDerivadas;
 
       const grupoABuscar = tipoGrupoDirecto !== undefined ? tipoGrupoDirecto : filterTipoGrupo;
+      const fppCumplidaABuscar = fppCumplidaDirecto !== undefined ? fppCumplidaDirecto : vistaFppCumplida;
 
       const queryParams: any = {
         dni: dniABuscar,
@@ -470,6 +482,10 @@ function SeguimientoPageContent() {
         trimestre: trimestreABuscar,
         excluirDerivadas: excluirDerivadasABuscar ? "true" : "false"
       };
+
+      if (fppCumplidaABuscar && !dniABuscar) {
+        queryParams.fppCumplida = "true";
+      }
 
       if (grupoABuscar) {
         queryParams.tipoGrupo = grupoABuscar;
@@ -567,6 +583,10 @@ function SeguimientoPageContent() {
 
   const getFiltrosAplicadosTexto = () => {
     const partes = [];
+
+    if (vistaFppCumplida) {
+      partes.push("FPP Cumplida (últimos 30 días)");
+    }
 
     if (filterTipoGrupo) {
       partes.push(`Centros: ${filterTipoGrupo}`);
@@ -691,11 +711,15 @@ function SeguimientoPageContent() {
                     type="text"
                     placeholder="DNI de la embarazada..."
                     className={mergeClassNames(styles.searchInput, classesForStyle(filterDni ? { paddingRight: '2.2rem' } : undefined))}
-
                     value={filterDni}
                     onChange={(e) => {
                       setFilterDni(e.target.value);
                       fetchSugerencias(e.target.value);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && filterDni.trim()) {
+                        seleccionarPaciente(filterDni.trim());
+                      }
                     }}
                   />
                   {filterDni && (
@@ -925,12 +949,15 @@ function SeguimientoPageContent() {
 
             <button
               className={mergeClassNames(styles.btnAction, classesForStyle({ width: '100%', marginTop: '1rem' }))}
-
               onClick={() => {
+                if (filterDni.trim()) {
+                  seleccionarPaciente(filterDni.trim());
+                  return;
+                }
                 setAplicadoRiesgo(filterRiesgo);
                 setAplicadoAtrasados(filterAtrasados);
                 setAplicadoTrimestre(filterTrimestre);
-                fetchPacientes(undefined, false, undefined, filterTrimestre, filterRiesgo, filterAtrasados, undefined, false);
+                fetchPacientes(undefined, false, undefined, filterTrimestre, filterRiesgo, filterAtrasados, undefined, false, undefined, false, vistaFppCumplida);
               }}
             >
               Aplicar Filtros
@@ -939,6 +966,48 @@ function SeguimientoPageContent() {
 
           {/* Sección de Tabla */}
           <main className={styles.tableContainer}>
+            {isCentroSalud && (
+              <div className={`${styles.vistaSwitchBar} ${vistaFppCumplida ? styles.vistaSwitchBarWarning : ""}`}>
+                <div className={styles.vistaTabsGroup}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!vistaFppCumplida) return;
+                      setVistaFppCumplida(false);
+                      setFilterAtrasados("Si");
+                      setAplicadoAtrasados("Si");
+                      fetchPacientes(undefined, false, undefined, filterTrimestre, filterRiesgo, "Si", undefined, true, undefined, false, false);
+                    }}
+                    className={`${styles.vistaTabBtn} ${!vistaFppCumplida ? styles.vistaTabBtnActive : ""}`}
+                  >
+                    En curso
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (vistaFppCumplida) return;
+                      setVistaFppCumplida(true);
+                      setFilterDni("");
+                      setFilterAtrasados("Todas");
+                      setAplicadoAtrasados("Todas");
+                      setFilterTrimestre("Todos");
+                      setAplicadoTrimestre("Todos");
+                      fetchPacientes("", false, undefined, "Todos", filterRiesgo, "Todas", undefined, false, undefined, false, true);
+                    }}
+                    className={`${styles.vistaTabBtn} ${vistaFppCumplida ? styles.vistaTabBtnActiveWarning : ""}`}
+                  >
+                    FPP cumplida (últimos 30 días)
+                  </button>
+                </div>
+
+                {vistaFppCumplida && (
+                  <span className={styles.vistaWarningBadge}>
+                    Control preventivo (sem. 40 a 45) · No suma a indicadores
+                  </span>
+                )}
+              </div>
+            )}
             <div className={styles.statsGrid}>
               <div className={styles.statCard}>
                 <span className={styles.statLabel}>Embarazadas Encontradas</span>
@@ -1287,7 +1356,12 @@ function SeguimientoPageContent() {
                             {p.dni ? Number(p.dni).toLocaleString('es-AR') : "-"}
                           </td>
                           <td className={styles.fppCell}>
-                            {p.fpp ? new Date(p.fpp).toLocaleDateString('es-AR') : "-"}
+                            <div>{p.fpp ? new Date(p.fpp).toLocaleDateString('es-AR') : "-"}</div>
+                            {vistaFppCumplida && p.dias_fpp_cumplida !== undefined && (
+                              <div className={classesForStyle({ fontSize: '0.75rem', color: '#B45309', fontWeight: 600 })}>
+                                Hace {p.dias_fpp_cumplida}d
+                              </div>
+                            )}
                           </td>
                           <td className={classesForStyle({ color: '#475569', textAlign: 'center' })}>
                             {p.eg_actual ? `${p.eg_actual}s` : "-"}

@@ -1412,7 +1412,10 @@ export default function StatsPage() {
                         cx="50%"
                         cy="45%"
                         labelLine={false}
-                        label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
+                        label={({ percent }) => {
+                          const pct = Math.round((percent ?? 0) * 100);
+                          return pct > 0 ? `${pct}%` : "";
+                        }}
                         outerRadius={90}
                         fill="#8884d8"
                         dataKey="value"
@@ -1421,8 +1424,17 @@ export default function StatsPage() {
                           <Cell key={`cell-${index}`} fill={["#608bc4", "#16a34a", "#94a3b8"][index % 3]} />
                         ))}
                       </Pie>
-                      <Tooltip formatter={(value) => [Number(value ?? 0), "Cantidad"]} />
-                      <Legend verticalAlign="bottom" height={36} />
+                      <Tooltip formatter={(value, name) => [`${Number(value ?? 0)} embarazadas`, String(name)]} />
+                      <Legend
+                        verticalAlign="bottom"
+                        height={36}
+                        formatter={(value, entry: any) => {
+                          const total = (data?.coberturaStats || []).reduce((acc: number, item: any) => acc + (Number(item.value) || 0), 0);
+                          const val = Number(entry?.payload?.value) || 0;
+                          const pct = total > 0 ? Math.round((val * 100) / total) : 0;
+                          return `${value} (${pct}%)`;
+                        }}
+                      />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>

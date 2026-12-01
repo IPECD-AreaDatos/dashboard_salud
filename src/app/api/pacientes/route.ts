@@ -23,6 +23,7 @@ export async function GET(request: Request) {
   const tipoGrupo = searchParams.get("tipoGrupo");
   const porVencer = searchParams.get("porVencer") === "true";
   const trimestre = searchParams.get("trimestre") || "Todos"; 
+
   
   const excluirDerivadas = searchParams.get("excluirDerivadas") === "true";
   const permitirFallback = searchParams.get("permitirFallback") !== "false";
@@ -30,12 +31,13 @@ export async function GET(request: Request) {
 
   try {
     const userRole = session.user?.role;
+    const fppCumplida = searchParams.get("fppCumplida") === "true";
 
     const scope = dashboardScope(session.user, 0, true);
-    const securityClause = userRole === 'Centro de Salud' || userRole === 'Maternidad'
-      ? ` AND ${scope.sql}` : '';
+    const hasScope = userRole === 'Centro de Salud' || userRole === 'Maternidad';
+    const securityClause = hasScope ? ` AND ${scope.sql}` : '';
 
-    // 2. Obtener el total para el contador del Dashboard
+    // 2. Obtener el total para el contador del Dashboard (siempre embarazos en curso vigentes)
     const countQuery = `
       SELECT COUNT(*) 
       FROM pacientes_gold p
@@ -43,14 +45,20 @@ export async function GET(request: Request) {
         AND embarazo_en_curso = true
         AND p.en_red_perinatal_msp = true ${securityClause}
     `;
-    const totalRes = await query(countQuery, scope.params);
+    const totalRes = await query(countQuery, hasScope ? scope.params : []);
     const totalGlobal = parseInt(totalRes.rows[0].count, 10);
 
     // Función auxiliar para armar la query y sus parámetros
     const ejecutarConsultaPacientes = async (aplicarRestriccionesGestión: boolean) => {
-      const params: any[] = dni ? [] : [...scope.params];
+      const params: any[] = !dni && hasScope ? [...scope.params] : [];
+      const fppCondition = dni
+        ? `AND p.fecha_probable_parto >= (CURRENT_DATE - INTERVAL '30 days')`
+        : fppCumplida
+          ? `AND p.fecha_probable_parto >= (CURRENT_DATE - INTERVAL '30 days') AND p.fecha_probable_parto < CURRENT_DATE`
+          : `AND p.fecha_probable_parto >= CURRENT_DATE`;
+
       let whereClause = `WHERE embarazo_en_curso = true
-        AND fecha_probable_parto >= CURRENT_DATE
+        ${fppCondition}
         AND p.fecha_nacimiento IS NOT NULL
         AND p.en_red_perinatal_msp = true`;
       
@@ -87,7 +95,7 @@ export async function GET(request: Request) {
           
           if (!porVencer) {
             if (controlesAtrasadosParam === "true") {
-              whereClause += ` AND (p.fecha_ultimo_control IS NULL OR (CURRENT_DATE - p.fecha_ultimo_control) > 0)`;
+              whereClause += ` AND (p.fecha_ultimo_control IS NULL OR (CURRENT_DATE - p.fecha_ultimo_control) > 40)`;
             } else if (controlesAtrasadosParam === "false") {
               whereClause += ` AND p.fecha_ultimo_control IS NOT NULL AND (CURRENT_DATE - p.fecha_ultimo_control) <= 40`;
             }
@@ -228,12 +236,20 @@ export async function GET(request: Request) {
         ? Math.floor((proxTurno.getTime() - hoy.getTime()) / (1000 * 60 * 60 * 24))
         : 999;
 
+      const fppDate = p.fecha_probable_parto ? new Date(p.fecha_probable_parto) : null;
+      if (fppDate) fppDate.setHours(0, 0, 0, 0);
+
+      const diasFppCumplida = fppDate
+        ? Math.max(0, Math.floor((hoy.getTime() - fppDate.getTime()) / (1000 * 60 * 60 * 24)))
+        : 0;
+
       return {
         id: p.id,
         dni: p.dni,
         nombre: `${p.apellido}, ${p.nombre}`,
         telefono: p.telefono || "-",
         fpp: p.fecha_probable_parto,
+        dias_fpp_cumplida: diasFppCumplida,
         domicilio: dom || "No registrado",
         localidad: p.localidad_domicilio || "No especificada",
         ult_control: p.fecha_ultimo_control,
