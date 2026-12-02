@@ -114,7 +114,11 @@ function SeguimientoPageContent() {
   const isRestrictedRole = userRole === 'Centro de Salud' || userRole === 'Maternidad';
   const isSupervisora = userRole === 'Supervisora';
 
-  const isCentroSalud = userRole === 'Centro de Salud';
+  const puedeVerFppCumplida =
+    userRole === 'Centro de Salud' ||
+    userRole === 'Maternidad' ||
+    userRole === 'Coordinador' ||
+    userRole === 'Administrador';
   const [vistaFppCumplida, setVistaFppCumplida] = useState(false);
 
   const verColumnasAmpliadas = !isSupervisora && (userRole === 'Administrador' || userRole === 'Coordinador' || userRole?.toLowerCase() === 'lectura' || userRole === 'Maternidad');
@@ -416,7 +420,19 @@ function SeguimientoPageContent() {
     setFilterEst("Todos");
     setSearchTerm("");
     setIsOpen(false);
-    fetchPacientes(undefined, false, "Todos"); // estDirecto explícito
+    fetchPacientes(
+      undefined,
+      false,
+      "Todos",
+      filterTrimestre,
+      filterRiesgo,
+      filterAtrasados,
+      undefined,
+      !vistaFppCumplida,
+      undefined,
+      false,
+      vistaFppCumplida
+    );
   };
 
 
@@ -801,7 +817,19 @@ function SeguimientoPageContent() {
                               setFilterEst("Todos");
                               setSearchTerm("");
                               setIsOpen(false);
-                              fetchPacientes(undefined, false, "Todos");
+                              fetchPacientes(
+                                undefined,
+                                false,
+                                "Todos",
+                                filterTrimestre,
+                                filterRiesgo,
+                                filterAtrasados,
+                                undefined,
+                                !vistaFppCumplida,
+                                undefined,
+                                false,
+                                vistaFppCumplida
+                              );
                             }}
                           >
                             Todos los establecimientos
@@ -825,7 +853,19 @@ function SeguimientoPageContent() {
                             setFilterEst(selectedValue);
                             setSearchTerm(romanToArabic(est.nombre || est.label));
                             setIsOpen(false);
-                            fetchPacientes(undefined, false, selectedValue);
+                            fetchPacientes(
+                              undefined,
+                              false,
+                              selectedValue,
+                              filterTrimestre,
+                              filterRiesgo,
+                              filterAtrasados,
+                              undefined,
+                              !vistaFppCumplida,
+                              undefined,
+                              false,
+                              vistaFppCumplida
+                            );
                           }}
                         >
                           <div className={classesForStyle({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '5px' })}>
@@ -970,7 +1010,7 @@ function SeguimientoPageContent() {
 
           {/* Sección de Tabla */}
           <main className={styles.tableContainer}>
-            {isCentroSalud && (
+            {puedeVerFppCumplida && (
               <div className={`${styles.vistaSwitchBar} ${vistaFppCumplida ? styles.vistaSwitchBarWarning : ""}`}>
                 <div className={styles.vistaTabsGroup}>
                   <button

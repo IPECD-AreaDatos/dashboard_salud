@@ -22,7 +22,6 @@ export async function GET(request: Request) {
       SELECT p.dni, p.nombre, p.apellido
       FROM pacientes_gold p
       WHERE p.dni = $1
-        AND embarazo_en_curso = true
         AND fecha_probable_parto >= (CURRENT_DATE - INTERVAL '30 days')
         AND en_red_perinatal_msp = true
       LIMIT 1

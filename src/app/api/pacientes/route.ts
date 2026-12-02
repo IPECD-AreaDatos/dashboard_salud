@@ -55,11 +55,10 @@ export async function GET(request: Request) {
         ? `AND p.fecha_probable_parto >= (CURRENT_DATE - INTERVAL '30 days')`
         : fppCumplida
           ? `AND p.fecha_probable_parto >= (CURRENT_DATE - INTERVAL '30 days') AND p.fecha_probable_parto < CURRENT_DATE`
-          : `AND p.fecha_probable_parto >= CURRENT_DATE`;
+          : `AND embarazo_en_curso = true AND p.fecha_probable_parto >= CURRENT_DATE`;
 
-      let whereClause = `WHERE embarazo_en_curso = true
+      let whereClause = `WHERE p.fecha_nacimiento IS NOT NULL
         ${fppCondition}
-        AND p.fecha_nacimiento IS NOT NULL
         AND p.en_red_perinatal_msp = true`;
       
       // 🌟 SI HAY BÚSQUEDA POR DNI, IGNORAMOS LA RESTRICCIÓN DE CENTRO (securityClause)
