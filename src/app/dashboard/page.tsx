@@ -224,6 +224,12 @@ function SeguimientoPageContent() {
 
   const [totalGlobal, setTotalGlobal] = useState(0);
 
+  const [fppCumplidaStats, setFppCumplidaStats] = useState({
+    total30d: 0,
+    ultimaSemana: 0,
+    ultimoDia: 0,
+  });
+
   const [searchTerm, setSearchTerm] = useState("");
   const [isOpen, setIsOpen] = useState(false);
 
@@ -276,8 +282,8 @@ function SeguimientoPageContent() {
   // Modal de Contacto
   const [selectedPaciente, setSelectedPaciente] = useState<Paciente | null>(null);
 
-  // Solo activo para Centro de Salud, por defecto excluye derivadas
-  const [excluirDerivadas, setExcluirDerivadas] = useState(true);
+  // Por defecto incluye derivadas (se ven en rosa y pueden ocultarse con el botón)
+  const [excluirDerivadas, setExcluirDerivadas] = useState(false);
 
   const searchParams = useSearchParams();
   const [filterTipoGrupo, setFilterTipoGrupo] = useState<string | null>(null);
@@ -546,6 +552,9 @@ function SeguimientoPageContent() {
       setUltimaActualizacion(data.ultimaActualizacion || null);
       setPacientes(pacientesObtenidos);
       setTotalGlobal(data.totalGlobal || 0);
+      setFppCumplidaStats(
+        data.fppCumplidaStats || { total30d: 0, ultimaSemana: 0, ultimoDia: 0 }
+      );
 
     } catch (error) {
       console.error("Error al obtener pacientes:", error);
@@ -596,6 +605,23 @@ function SeguimientoPageContent() {
     if (aValue > bValue) return sortConfig.direction === 'asc' ? 1 : -1;
     return 0;
   });
+
+  const resumenFppCumplida = useMemo(() => {
+    if (!vistaFppCumplida) return { total30d: 0, ultimaSemana: 0, ultimoDia: 0 };
+
+    const validas = pacientes.filter(
+      (p) => typeof p.dias_fpp_cumplida === "number" && p.dias_fpp_cumplida >= 0
+    );
+
+    const ultimaSemana = validas.filter((p) => p.dias_fpp_cumplida! <= 7).length;
+    const ultimoDia = validas.filter((p) => p.dias_fpp_cumplida! <= 1).length;
+
+    return {
+      total30d: validas.length,
+      ultimaSemana,
+      ultimoDia,
+    };
+  }, [vistaFppCumplida, pacientes]);
 
   const getFiltrosAplicadosTexto = () => {
     const partes = [];
@@ -1052,27 +1078,71 @@ function SeguimientoPageContent() {
                 )}
               </div>
             )}
-            <div className={styles.statsGrid}>
-              <div className={styles.statCard}>
-                <span className={styles.statLabel}>Embarazadas Encontradas</span>
-                <div className={styles.statValueContainer}>
-                  <span className={`${styles.statValue} ${styles.textHighlight}`}>
-                    {pacientesFiltrados.length.toLocaleString('es-AR')}
-                  </span>
+            {vistaFppCumplida ? (
+              <div className={styles.statsGridFour}>
+                <div className={styles.statCard}>
+                  <span className={styles.statLabel}>Embarazadas Encontradas</span>
+                  <div className={styles.statValueContainer}>
+                    <span className={`${styles.statValue} ${styles.textHighlight}`}>
+                      {pacientesFiltrados.length.toLocaleString("es-AR")}
+                    </span>
+                  </div>
+                  <p className={styles.statSubtext}>Según filtros aplicados</p>
                 </div>
-                <p className={styles.statSubtext}>Según filtros aplicados</p>
-              </div>
 
-              <div className={styles.statCard}>
-                <span className={styles.statLabel}>Total Registradas</span>
-                <div className={styles.statValueContainer}>
-                  <span className={styles.statValue}>
-                    {totalGlobal.toLocaleString('es-AR')}
-                  </span>
+                <div className={styles.statCard}>
+                  <span className={styles.statLabel}>FPP Cumplida · Último Día</span>
+                  <div className={styles.statValueContainer}>
+                    <span className={styles.statValue}>
+                      {fppCumplidaStats.ultimoDia.toLocaleString("es-AR")}
+                    </span>
+                  </div>
+                  <p className={styles.statSubtext}>Últimas 24 hs</p>
                 </div>
-                <p className={styles.statSubtext}>Embarazos en curso</p>
+
+                <div className={styles.statCard}>
+                  <span className={styles.statLabel}>FPP Cumplida · Última Semana</span>
+                  <div className={styles.statValueContainer}>
+                    <span className={styles.statValue}>
+                      {fppCumplidaStats.ultimaSemana.toLocaleString("es-AR")}
+                    </span>
+                  </div>
+                  <p className={styles.statSubtext}>Últimos 7 días</p>
+                </div>
+
+                <div className={styles.statCard}>
+                  <span className={styles.statLabel}>FPP Cumplida · Últimos 30 Días</span>
+                  <div className={styles.statValueContainer}>
+                    <span className={mergeClassNames(styles.statValue, classesForStyle({ color: "#B45309" }))}>
+                      {fppCumplidaStats.total30d.toLocaleString("es-AR")}
+                    </span>
+                  </div>
+                  <p className={styles.statSubtext}>Total en ventana de control</p>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className={styles.statsGrid}>
+                <div className={styles.statCard}>
+                  <span className={styles.statLabel}>Embarazadas Encontradas</span>
+                  <div className={styles.statValueContainer}>
+                    <span className={`${styles.statValue} ${styles.textHighlight}`}>
+                      {pacientesFiltrados.length.toLocaleString("es-AR")}
+                    </span>
+                  </div>
+                  <p className={styles.statSubtext}>Según filtros aplicados</p>
+                </div>
+
+                <div className={styles.statCard}>
+                  <span className={styles.statLabel}>Total Registradas</span>
+                  <div className={styles.statValueContainer}>
+                    <span className={styles.statValue}>
+                      {totalGlobal.toLocaleString("es-AR")}
+                    </span>
+                  </div>
+                  <p className={styles.statSubtext}>Embarazos en curso</p>
+                </div>
+              </div>
+            )}
 
             <div className={styles.tableHeader}>
               <h2 className={styles.tableTitle}>

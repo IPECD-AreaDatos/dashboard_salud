@@ -37,16 +37,60 @@ export async function GET(request: Request) {
     const hasScope = userRole === 'Centro de Salud' || userRole === 'Maternidad';
     const securityClause = hasScope ? ` AND ${scope.sql}` : '';
 
-    // 2. Obtener el total para el contador del Dashboard (siempre embarazos en curso vigentes)
-    const countQuery = `
-      SELECT COUNT(*) 
-      FROM pacientes_gold p
-      WHERE fecha_probable_parto >= CURRENT_DATE 
-        AND embarazo_en_curso = true
-        AND p.en_red_perinatal_msp = true ${securityClause}
-    `;
-    const totalRes = await query(countQuery, hasScope ? scope.params : []);
-    const totalGlobal = parseInt(totalRes.rows[0].count, 10);
+    // 2. Obtener totales para las tarjetas del Dashboard
+    let totalGlobal = 0;
+    let fppCumplidaStats: { total30d: number; ultimaSemana: number; ultimoDia: number } | null = null;
+
+    if (fppCumplida) {
+      const statsParams: any[] = hasScope ? [...scope.params] : [];
+      let estFilterSql = "";
+      const botonesEspeciales = ["Todos", "Capital", "Interior", "CAPS", "SAPS", "undefined"];
+
+      if (!hasScope && establecimiento && !botonesEspeciales.includes(establecimiento)) {
+        statsParams.push(establecimiento);
+        if (/^\d+$/.test(establecimiento.trim()) && establecimiento.trim().length >= 10) {
+          estFilterSql = ` AND (p.sisa_centro_salud = $${statsParams.length} OR p.sisa_centro_derivado = $${statsParams.length})`;
+        } else {
+          estFilterSql = ` AND (
+            p.sisa_centro_salud IN (SELECT codigo_sisa FROM efectores_sisa WHERE cuie = $${statsParams.length})
+            OR p.sisa_centro_derivado IN (SELECT codigo_sisa FROM efectores_sisa WHERE cuie = $${statsParams.length})
+            OR p.cuie_seguimiento = $${statsParams.length}
+          )`;
+        }
+      }
+
+      const fppStatsQuery = `
+        SELECT
+          COUNT(*)::int AS total_30d,
+          COUNT(*) FILTER (WHERE p.fecha_probable_parto >= (CURRENT_DATE - INTERVAL '7 days'))::int AS ultima_semana,
+          COUNT(*) FILTER (WHERE p.fecha_probable_parto >= (CURRENT_DATE - INTERVAL '1 day'))::int AS ultimo_dia
+        FROM pacientes_gold p
+        WHERE p.fecha_nacimiento IS NOT NULL
+          AND p.fecha_probable_parto >= (CURRENT_DATE - INTERVAL '30 days')
+          AND p.fecha_probable_parto < CURRENT_DATE
+          AND p.en_red_perinatal_msp = true
+          ${securityClause}
+          ${estFilterSql}
+      `;
+      const fppStatsRes = await query(fppStatsQuery, statsParams);
+      const row = fppStatsRes.rows[0] || {};
+      totalGlobal = row.total_30d || 0;
+      fppCumplidaStats = {
+        total30d: row.total_30d || 0,
+        ultimaSemana: row.ultima_semana || 0,
+        ultimoDia: row.ultimo_dia || 0,
+      };
+    } else {
+      const countQuery = `
+        SELECT COUNT(*) 
+        FROM pacientes_gold p
+        WHERE fecha_probable_parto >= CURRENT_DATE 
+          AND embarazo_en_curso = true
+          AND p.en_red_perinatal_msp = true ${securityClause}
+      `;
+      const totalRes = await query(countQuery, hasScope ? scope.params : []);
+      totalGlobal = parseInt(totalRes.rows[0].count, 10);
+    }
 
     // Función auxiliar para armar la query y sus parámetros
     const ejecutarConsultaPacientes = async (aplicarRestriccionesGestión: boolean) => {
@@ -282,6 +326,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       data: pacientes,
       totalGlobal,
+      fppCumplidaStats,
       fallbackActivo,
       ultimaActualizacion: fechaRes.rows[0].ultima_actualizacion ?? null
     });
