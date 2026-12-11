@@ -37,6 +37,8 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const tipoEfector = searchParams.get("tipoEfector")?.toUpperCase() === "SAPS" ? "SAPS" : "CAPS";
   const periodoDias = Math.min(365, Math.max(1, Number.parseInt(searchParams.get("periodoDias") || "30", 10) || 30));
+  const territorialDesdeParam = searchParams.get("territorialDesde");
+  const territorialHastaParam = searchParams.get("territorialHasta");
   const filtroEfector = tipoEfector === "SAPS"
     ? "(s.coordinador ILIKE '%saps%' OR LOWER(s.nombre) LIKE '%saps%' OR LOWER(s.nombre) LIKE '%s.a.p.s.%')"
     : "(s.coordinador ILIKE '%caps%' OR LOWER(s.nombre) LIKE '%caps%' OR LOWER(s.nombre) LIKE '%c.a.p.s.%')";
@@ -422,19 +424,70 @@ const coberturaSql = `
     WHERE departamento NOT IN ('CAPITAL', 'SIN DEPARTAMENTO IDENTIFICADO', 'TERRITORIO EN CONFLICTO')
       AND embarazos > 0
     ORDER BY embarazos DESC, efector
-    LIMIT 20;
+    LIMIT 30;
   `;
 
   try {
-    const corteRes = await query(`
-      SELECT COALESCE(
-        (SELECT MAX(fecha_corte)::date FROM public.indicadores_establecimientos WHERE es_snapshot_final_dia = true),
-        (SELECT MAX(ingestion_at)::date FROM public.pacientes_gold)
-      )::text AS fecha_corte
-    `);
+    const corteRes = await query(`SELECT COALESCE( (SELECT MAX(fecha_corte)::date FROM public.indicadores_establecimientos WHERE es_snapshot_final_dia = true), (SELECT MAX(ingestion_at)::date FROM public.pacientes_gold) )::text AS fecha_corte`);
     const fechaCorte = stringValue((corteRes.rows[0] as DbRow | undefined)?.fecha_corte) || null;
-    const [resumenRes, padronRes, coberturaRes, edadRes, captacionRes, porVencerRes, usoRes,
-      territorialRes, padronVigenteRes, departamentosRes, localidadesRes, topInteriorRes, ultimaActualizacionRes] = await Promise.all([
+
+    // Resolver las dos fechas de corte para el informe territorial comparativo
+    const fechasTerrRes = await query(
+      `
+      WITH t1_cte AS (
+        SELECT COALESCE(
+          (
+            SELECT fecha_corte
+            FROM public.indicadores_establecimientos
+            WHERE es_snapshot_final_dia = true
+              AND fecha_corte <= COALESCE($1::date, $3::date)
+            ORDER BY fecha_corte DESC
+            LIMIT 1
+          ),
+          $3::date
+        ) AS fecha_t1
+      ),
+      t0_cte AS (
+        SELECT COALESCE(
+          (
+            SELECT fecha_corte
+            FROM public.indicadores_establecimientos, t1_cte
+            WHERE es_snapshot_final_dia = true
+              AND fecha_corte <= COALESCE($2::date, (fecha_t1 - INTERVAL '30 days')::date)
+              AND fecha_corte < fecha_t1
+            ORDER BY fecha_corte DESC
+            LIMIT 1
+          ),
+          (
+            SELECT MIN(fecha_corte)
+            FROM public.indicadores_establecimientos
+            WHERE es_snapshot_final_dia = true
+          )
+        ) AS fecha_t0
+      )
+      SELECT
+        (SELECT fecha_t1::text FROM t1_cte) AS fecha_t1,
+        (SELECT fecha_t0::text FROM t0_cte) AS fecha_t0
+      `,
+      [
+        territorialHastaParam && /^\d{4}-\d{2}-\d{2}$/.test(territorialHastaParam) ? territorialHastaParam : null,
+        territorialDesdeParam && /^\d{4}-\d{2}-\d{2}$/.test(territorialDesdeParam) ? territorialDesdeParam : null,
+        fechaCorte,
+      ]
+    );
+
+    const fechaTerrT1 = stringValue((fechasTerrRes.rows[0] as DbRow | undefined)?.fecha_t1) || fechaCorte;
+    const fechaTerrT0 = stringValue((fechasTerrRes.rows[0] as DbRow | undefined)?.fecha_t0) || fechaTerrT1;
+
+    const [
+      resumenRes, padronRes, coberturaRes, edadRes, captacionRes, porVencerRes, usoRes,
+      territorialResT1, territorialResT0,
+      padronVigenteRes,
+      departamentosResT1, departamentosResT0,
+      localidadesResT1, localidadesResT0,
+      centrosInteriorResT1, centrosInteriorResT0,
+      ultimaActualizacionRes
+    ] = await Promise.all([
       query(resumenEfectoresSql, [fechaCorte]),
       query(padronProvincialSql, [fechaCorte]),
       query(coberturaSql, [fechaCorte]),
@@ -442,11 +495,26 @@ const coberturaSql = `
       query(captacionTempranaSql, [fechaCorte]),
       query(porVencerSql, [fechaCorte]),
       query(usoTableroSql, [fechaCorte]),
-      query(territorialResumenSql, [fechaCorte]),
-      query(padronVigenteSql, [fechaCorte]),
-      query(departamentosSql, [fechaCorte]),
-      query(localidadesSql, [fechaCorte]),
-      query(topInteriorSql, [fechaCorte]),
+      query(territorialResumenSql, [fechaTerrT1]),
+      query(territorialResumenSql, [fechaTerrT0]),
+      query(padronVigenteSql, [fechaTerrT1]),
+      query(departamentosSql, [fechaTerrT1]),
+      query(departamentosSql, [fechaTerrT0]),
+      query(localidadesSql, [fechaTerrT1]),
+      query(localidadesSql, [fechaTerrT0]),
+      query(`${territorialGeoCte}
+        SELECT codigo_sisa, efector, departamento, localidad, embarazos, controladas
+        FROM base
+        WHERE departamento NOT IN ('CAPITAL', 'SIN DEPARTAMENTO IDENTIFICADO', 'TERRITORIO EN CONFLICTO')
+          AND embarazos > 0
+        ORDER BY embarazos DESC, efector
+        LIMIT 30;
+      `, [fechaTerrT1]),
+      query(`${territorialGeoCte}
+        SELECT codigo_sisa, efector, departamento, localidad, embarazos, controladas
+        FROM base
+        WHERE codigo_sisa IS NOT NULL
+      `, [fechaTerrT0]),
       query("SELECT MAX(ingestion_at) AS fecha FROM public.pacientes_gold WHERE ingestion_at < $1::date + INTERVAL '1 day'", [fechaCorte])
     ]);
 
@@ -516,19 +584,147 @@ const coberturaSql = `
     });
 
     const usoRows = usoRes.rows as DbRow[];
-    const territorialSummary = (territorialRes.rows[0] || {}) as DbRow;
+    const territorialSummary = (territorialResT1.rows[0] || {}) as DbRow;
+    const territorialSummaryT0 = (territorialResT0.rows[0] || {}) as DbRow;
     const padronVigente = (padronVigenteRes.rows[0] || {}) as DbRow;
+
+    // Mapas de corte anterior (T0) para cruzar Departamentos, Localidades y los mismos 30 SISA del Interior
+    const deptT0Map = new Map<string, { embarazos: number; controladas: number }>();
+    for (const r of departamentosResT0.rows as DbRow[]) {
+      deptT0Map.set(stringValue(r.departamento), {
+        embarazos: numberValue(r.embarazos),
+        controladas: numberValue(r.controladas),
+      });
+    }
+
+    const locT0Map = new Map<string, { embarazos: number; controladas: number }>();
+    for (const r of localidadesResT0.rows as DbRow[]) {
+      const key = `${stringValue(r.localidad)}||${stringValue(r.departamento)}`;
+      locT0Map.set(key, {
+        embarazos: numberValue(r.embarazos),
+        controladas: numberValue(r.controladas),
+      });
+    }
+
+    const sisaT0Map = new Map<string, { embarazos: number; controladas: number }>();
+    for (const r of centrosInteriorResT0.rows as DbRow[]) {
+      sisaT0Map.set(stringValue(r.codigo_sisa), {
+        embarazos: numberValue(r.embarazos),
+        controladas: numberValue(r.controladas),
+      });
+    }
+
+    // Unir departamentos de T1 y T0 (para incluir los que tenían casos en T0 y quedaron en 0 en T1)
+    const allDepts = new Map<string, { nombre: string; embarazos: number; controladas: number; efectores: number; embarazosAnt: number; controladasAnt: number }>();
+    for (const row of departamentosResT1.rows as DbRow[]) {
+      const nombre = stringValue(row.departamento);
+      const ant = deptT0Map.get(nombre) || { embarazos: 0, controladas: 0 };
+      allDepts.set(nombre, {
+        nombre,
+        embarazos: numberValue(row.embarazos),
+        controladas: numberValue(row.controladas),
+        efectores: numberValue(row.efectores),
+        embarazosAnt: ant.embarazos,
+        controladasAnt: ant.controladas,
+      });
+    }
+    for (const [nombre, ant] of deptT0Map.entries()) {
+      if (!allDepts.has(nombre)) {
+        allDepts.set(nombre, {
+          nombre,
+          embarazos: 0,
+          controladas: 0,
+          efectores: 0,
+          embarazosAnt: ant.embarazos,
+          controladasAnt: ant.controladas,
+        });
+      }
+    }
+    const departamentosMerged = Array.from(allDepts.values()).sort(
+      (a, b) => b.embarazos - a.embarazos || b.embarazosAnt - a.embarazosAnt || a.nombre.localeCompare(b.nombre)
+    );
+
+    // Unir localidades de T1 y T0
+    const allLocs = new Map<string, { nombre: string; departamento: string; embarazos: number; controladas: number; efectores: number; embarazosAnt: number; controladasAnt: number }>();
+    for (const row of localidadesResT1.rows as DbRow[]) {
+      const nombre = stringValue(row.localidad);
+      const departamento = stringValue(row.departamento);
+      const key = `${nombre}||${departamento}`;
+      const ant = locT0Map.get(key) || { embarazos: 0, controladas: 0 };
+      allLocs.set(key, {
+        nombre,
+        departamento,
+        embarazos: numberValue(row.embarazos),
+        controladas: numberValue(row.controladas),
+        efectores: numberValue(row.efectores),
+        embarazosAnt: ant.embarazos,
+        controladasAnt: ant.controladas,
+      });
+    }
+    for (const [key, ant] of locT0Map.entries()) {
+      if (!allLocs.has(key)) {
+        const [nombre, departamento] = key.split("||");
+        allLocs.set(key, {
+          nombre,
+          departamento,
+          embarazos: 0,
+          controladas: 0,
+          efectores: 0,
+          embarazosAnt: ant.embarazos,
+          controladasAnt: ant.controladas,
+        });
+      }
+    }
+    const localidadesMerged = Array.from(allLocs.values()).sort(
+      (a, b) => b.embarazos - a.embarazos || b.embarazosAnt - a.embarazosAnt || a.nombre.localeCompare(b.nombre)
+    );
+
+    // Top 30 centros del Interior comparando los mismos SISA en ambas fechas
+    const topInteriorMerged = (centrosInteriorResT1.rows as DbRow[]).map((row) => {
+      const codigoSisa = stringValue(row.codigo_sisa);
+      const ant = sisaT0Map.get(codigoSisa) || { embarazos: 0, controladas: 0 };
+      return {
+        codigoSisa,
+        efector: stringValue(row.efector),
+        departamento: stringValue(row.departamento),
+        localidad: stringValue(row.localidad),
+        embarazos: numberValue(row.embarazos),
+        controladas: numberValue(row.controladas),
+        embarazosAnt: ant.embarazos,
+        controladasAnt: ant.controladas,
+      };
+    });
+
+    const embT1 = numberValue(territorialSummary.embarazos);
+    const ctrlT1 = numberValue(territorialSummary.controladas);
+    const embT0 = numberValue(territorialSummaryT0.embarazos);
+    const ctrlT0 = numberValue(territorialSummaryT0.controladas);
+
     const territorial = {
       fechaCorte: dateValue(territorialSummary.fecha_corte),
       ventanaInicio: dateValue(territorialSummary.ventana_inicio),
       batchId: stringValue(territorialSummary.batch_id) || null,
       fuenteBatchEtl: stringValue(territorialSummary.fuente_batch_etl) || null,
+      comparativo: {
+        fechaAnterior: dateValue(territorialSummaryT0.fecha_corte),
+        ventanaInicioAnterior: dateValue(territorialSummaryT0.ventana_inicio),
+        batchIdAnterior: stringValue(territorialSummaryT0.batch_id) || null,
+        fuenteBatchEtlAnterior: stringValue(territorialSummaryT0.fuente_batch_etl) || null,
+        resumenAnterior: {
+          embarazos: embT0,
+          controladas: ctrlT0,
+          cobertura: embT0 > 0 ? Number(((ctrlT0 * 100) / embT0).toFixed(1)) : 0,
+          efectoresConEmbarazos: numberValue(territorialSummaryT0.centros_con_embarazos),
+          efectoresConControl: numberValue(territorialSummaryT0.centros_con_control),
+          codigosSinCatalogo: numberValue(territorialSummaryT0.codigos_sin_catalogo),
+          embarazosSinSisa: numberValue(territorialSummaryT0.embarazos_sin_sisa),
+          controladasSinSisa: numberValue(territorialSummaryT0.controladas_sin_sisa),
+        },
+      },
       resumen: {
-        embarazos: numberValue(territorialSummary.embarazos),
-        controladas: numberValue(territorialSummary.controladas),
-        cobertura: numberValue(territorialSummary.embarazos) > 0
-          ? Number(((numberValue(territorialSummary.controladas) * 100) / numberValue(territorialSummary.embarazos)).toFixed(1))
-          : 0,
+        embarazos: embT1,
+        controladas: ctrlT1,
+        cobertura: embT1 > 0 ? Number(((ctrlT1 * 100) / embT1).toFixed(1)) : 0,
         efectoresConEmbarazos: numberValue(territorialSummary.centros_con_embarazos),
         efectoresConControl: numberValue(territorialSummary.centros_con_control),
         codigosSinCatalogo: numberValue(territorialSummary.codigos_sin_catalogo),
@@ -538,30 +734,12 @@ const coberturaSql = `
       conciliacion: {
         embarazosVigentes: numberValue(padronVigente.embarazos),
         controladasVigentes: numberValue(padronVigente.controladas),
-        diferenciaEmbarazos: numberValue(territorialSummary.embarazos) - numberValue(padronVigente.embarazos),
-        diferenciaControladas: numberValue(territorialSummary.controladas) - numberValue(padronVigente.controladas)
+        diferenciaEmbarazos: embT1 - numberValue(padronVigente.embarazos),
+        diferenciaControladas: ctrlT1 - numberValue(padronVigente.controladas)
       },
-      departamentos: (departamentosRes.rows as DbRow[]).map((row) => ({
-        nombre: stringValue(row.departamento),
-        embarazos: numberValue(row.embarazos),
-        controladas: numberValue(row.controladas),
-        efectores: numberValue(row.efectores)
-      })),
-      localidades: (localidadesRes.rows as DbRow[]).map((row) => ({
-        nombre: stringValue(row.localidad),
-        departamento: stringValue(row.departamento),
-        embarazos: numberValue(row.embarazos),
-        controladas: numberValue(row.controladas),
-        efectores: numberValue(row.efectores)
-      })),
-      topInterior: (topInteriorRes.rows as DbRow[]).map((row) => ({
-        codigoSisa: stringValue(row.codigo_sisa),
-        efector: stringValue(row.efector),
-        departamento: stringValue(row.departamento),
-        localidad: stringValue(row.localidad),
-        embarazos: numberValue(row.embarazos),
-        controladas: numberValue(row.controladas)
-      }))
+      departamentos: departamentosMerged,
+      localidades: localidadesMerged,
+      topInterior: topInteriorMerged,
     };
 
     const totalEfectoresUso = usoRows.length;
@@ -573,14 +751,13 @@ const coberturaSql = `
     const padronEfector = resumenCaps.reduce((sum, row) => sum + row.padronAct, 0);
     const seguimientoEfector = resumenCaps.reduce((sum, row) => sum + row.absSeguimientoAdecuado, 0);
     const seguimientoPercent = padronEfector > 0 ? Number(((seguimientoEfector * 100) / padronEfector).toFixed(1)) : 0;
-    
+
     const captacionRow = (captacionRes.rows[0] || {}) as DbRow;
     const totalCaptacion = integerValue(captacionRow.total);
     const tempranasCaptacion = integerValue(captacionRow.tempranas);
     const pctCaptacionTemprana = totalCaptacion > 0
       ? Math.round((tempranasCaptacion * 100) / totalCaptacion)
       : 0;
-
 
     return NextResponse.json({
       fechaCorte,
@@ -624,7 +801,7 @@ const coberturaSql = `
         territorial
       }
     });
-  } catch (error) {
+    } catch (error) {
     console.error("Error obteniendo estadísticas V2:", error);
     return NextResponse.json({ error: "Error en DB" }, { status: 500 });
   }

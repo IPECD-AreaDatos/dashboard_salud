@@ -113,6 +113,9 @@ export default function StatsV2Page() {
         if (corte) {
           setFechaHasta(corte);
           setFechaDesde((actual) => actual || shiftDate(corte, -diasNum));
+          const corteTerr = json?.statsV2?.territorial?.fechaCorte?.slice(0, 10) || corte;
+          setTerritorialHasta((actual) => actual || corteTerr);
+          setTerritorialDesde((actual) => actual || shiftDate(corteTerr, -30));
         }
       }
     } catch (err) {
@@ -373,6 +376,46 @@ export default function StatsV2Page() {
 
   const [menuDescargaAbierto, setMenuDescargaAbierto] = useState(false);
   const [descargandoTerritorial, setDescargandoTerritorial] = useState(false);
+
+  const [territorialDesde, setTerritorialDesde] = useState("");
+  const [territorialHasta, setTerritorialHasta] = useState("");
+  const [territorialPeriodo, setTerritorialPeriodo] = useState<number>(30);
+  const [loadingTerritorial, setLoadingTerritorial] = useState(false);
+
+  const fetchTerritorialComparativo = async (desde: string, hasta: string) => {
+    if (!desde || !hasta || desde > hasta) return;
+    setLoadingTerritorial(true);
+    try {
+      const basePath = window.location.pathname.startsWith("/salud-dashboard") ? "/salud-dashboard" : "";
+      const queryParams = new URLSearchParams({
+        tipoEfector,
+        periodoDias: periodoDias.toString(),
+        fechaDesde,
+        fechaHasta,
+        territorialDesde: desde,
+        territorialHasta: hasta,
+      });
+      const res = await fetch(`${basePath}/api/stats-v2?${queryParams.toString()}`);
+      if (res.ok) {
+        const json = await res.json();
+        setData(json);
+      }
+    } catch (error) {
+      console.error("Error al actualizar comparativo territorial:", error);
+    } finally {
+      setLoadingTerritorial(false);
+    }
+  };
+
+  const handleTerritorialPeriodPick = (dias: number) => {
+    const hasta = territorialHasta || territorial?.fechaCorte?.slice(0, 10) || fechaHasta;
+    if (!hasta) return;
+    const desde = shiftDate(hasta, -dias);
+    setTerritorialPeriodo(dias);
+    setTerritorialDesde(desde);
+    setTerritorialHasta(hasta);
+    fetchTerritorialComparativo(desde, hasta);
+  };
 
   const handleDescargarTerritorial = async () => {
     if (!territorial) return;
@@ -1335,62 +1378,169 @@ export default function StatsV2Page() {
                 <Building2 size={20} color="#2B4C7E" />
                 <h2 className={mergeClassNames(styles.chartTitle, classesForStyle({ margin: 0 }))} >Alcance territorial del seguimiento</h2>
               </div>
-              <p className={mergeClassNames(styles.chartSub, classesForStyle({ margin: 0 }))} >
-                Corte {territorial?.fechaCorte ? new Date(`${String(territorial.fechaCorte).slice(0, 10)}T12:00:00`).toLocaleDateString("es-AR") : "no disponible"}
-                {territorial?.ventanaInicio && ` · controles desde ${new Date(`${String(territorial.ventanaInicio).slice(0, 10)}T12:00:00`).toLocaleDateString("es-AR")}`}
+              <p className={mergeClassNames(styles.chartSub, classesForStyle({ margin: 0 }))}>
+                Vista en pantalla: Corte actual{" "}
+                <b>
+                  {territorial?.fechaCorte
+                    ? new Date(`${String(territorial.fechaCorte).slice(0, 10)}T12:00:00`).toLocaleDateString("es-AR")
+                    : "no disponible"}
+                </b>
+                {territorial?.ventanaInicio &&
+                  ` (controles desde ${new Date(`${String(territorial.ventanaInicio).slice(0, 10)}T12:00:00`).toLocaleDateString("es-AR")})`}
+                {territorial?.comparativo?.fechaAnterior &&
+                  ` · El PDF compara contra el corte ${new Date(`${String(territorial.comparativo.fechaAnterior).slice(0, 10)}T12:00:00`).toLocaleDateString("es-AR")}`}
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={handleDescargarTerritorial}
-              disabled={!territorial || descargandoTerritorial}
-              className={classesForStyle({
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 8,
-                backgroundColor: descargandoTerritorial ? "#7890A8" : "#2B4C7E",
-                color: "#FFFFFF",
-                border: 0,
-                borderRadius: 6,
-                padding: "10px 16px",
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: !territorial || descargandoTerritorial ? "not-allowed" : "pointer",
-                opacity: !territorial ? 0.65 : 1,
-              })}
-            >
-              <Download size={16} />
-              <span>{descargandoTerritorial ? "Generando PDF..." : "Descargar informe territorial"}</span>
-            </button>
-          </div>
+            <div className={classesForStyle({ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10 })}>
+              <label className={styles.dateLabel}>
+                Corte anterior
+                <input
+                  type="date"
+                  value={territorialDesde}
+                  max={territorialHasta || undefined}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setTerritorialDesde(val);
+                    if (val && territorialHasta && val <= territorialHasta) {
+                      const diff = Math.round((Date.parse(`${territorialHasta}T00:00:00Z`) - Date.parse(`${val}T00:00:00Z`)) / 86400000);
+                      setTerritorialPeriodo(diff);
+                      fetchTerritorialComparativo(val, territorialHasta);
+                    }
+                  }}
+                  className={styles.dateInput}
+                />
+              </label>
 
-          <div className={classesForStyle({ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", marginTop: 20, borderTop: "1px solid #D9E0E7", borderBottom: "1px solid #D9E0E7" })}>
-            <div className={classesForStyle({ padding: "16px 18px 16px 0" })}>
-              <span className={classesForStyle({ fontSize: 12, fontWeight: 600, color: "#64748B", textTransform: "uppercase" })}>Embarazos en curso</span>
-              <p className={classesForStyle({ margin: "5px 0 0", fontSize: 30, lineHeight: 1.1, fontWeight: 700, color: "#1E293B", fontVariantNumeric: "tabular-nums" })}>
-                {(territorialResumen?.embarazos || 0).toLocaleString("es-AR")}
-              </p>
+              <label className={styles.dateLabel}>
+                Corte actual
+                <input
+                  type="date"
+                  value={territorialHasta}
+                  min={territorialDesde || undefined}
+                  max={data?.fechaCorte?.slice(0, 10) || undefined}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setTerritorialHasta(val);
+                    if (territorialDesde && val && territorialDesde <= val) {
+                      const diff = Math.round((Date.parse(`${val}T00:00:00Z`) - Date.parse(`${territorialDesde}T00:00:00Z`)) / 86400000);
+                      setTerritorialPeriodo(diff);
+                      fetchTerritorialComparativo(territorialDesde, val);
+                    }
+                  }}
+                  className={styles.dateInput}
+                />
+              </label>
+
+              <div className={styles.periodButtonGroup}>
+                {[7, 14, 30].map((dias) => (
+                  <button
+                    key={dias}
+                    type="button"
+                    onClick={() => handleTerritorialPeriodPick(dias)}
+                    className={`${styles.periodBtn} ${territorialPeriodo === dias ? styles.periodBtnActive : ""}`}
+                  >
+                    {dias} días
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleDescargarTerritorial}
+                disabled={!territorial || descargandoTerritorial || loadingTerritorial}
+                className={classesForStyle({
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 8,
+                  backgroundColor: descargandoTerritorial ? "#7890A8" : "#2B4C7E",
+                  color: "#FFFFFF",
+                  border: 0,
+                  borderRadius: 6,
+                  padding: "10px 16px",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: !territorial || descargandoTerritorial ? "not-allowed" : "pointer",
+                  opacity: !territorial ? 0.65 : 1,
+                })}
+              >
+                <Download size={16} />
+                <span>{descargandoTerritorial ? "Generando PDF..." : "Descargar informe territorial"}</span>
+              </button>
             </div>
-            <div className={classesForStyle({ padding: "16px 18px", borderLeft: "1px solid #D9E0E7" })}>
-              <span className={classesForStyle({ fontSize: 12, fontWeight: 600, color: "#15803D", textTransform: "uppercase" })}>Controladas en 40 días</span>
-              <p className={classesForStyle({ margin: "5px 0 0", fontSize: 30, lineHeight: 1.1, fontWeight: 700, color: "#15803D", fontVariantNumeric: "tabular-nums" })}>
-                {(territorialResumen?.controladas || 0).toLocaleString("es-AR")}
-              </p>
-            </div>
-            <div className={classesForStyle({ padding: "16px 18px", borderLeft: "1px solid #D9E0E7" })}>
-              <span className={classesForStyle({ fontSize: 12, fontWeight: 600, color: "#2B4C7E", textTransform: "uppercase" })}>Cobertura reportada</span>
-              <p className={classesForStyle({ margin: "5px 0 0", fontSize: 30, lineHeight: 1.1, fontWeight: 700, color: "#2B4C7E", fontVariantNumeric: "tabular-nums" })}>
-                {(territorialResumen?.cobertura || 0).toFixed(1).replace(".", ",")}%
-              </p>
-            </div>
-            <div className={classesForStyle({ padding: "16px 18px", borderLeft: "1px solid #D9E0E7" })}>
-              <span className={classesForStyle({ fontSize: 12, fontWeight: 600, color: "#64748B", textTransform: "uppercase" })}>Centros con control reportado</span>
-              <p className={classesForStyle({ margin: "5px 0 0", fontSize: 30, lineHeight: 1.1, fontWeight: 700, color: "#1E293B", fontVariantNumeric: "tabular-nums" })}>
-                {(territorialResumen?.efectoresConControl || 0).toLocaleString("es-AR")} <span className={classesForStyle({ fontSize: 16, fontWeight: 500, color: "#64748B" })}>/ {(territorialResumen?.efectoresConEmbarazos || 0).toLocaleString("es-AR")}</span>
-              </p>
-            </div>
-          </div>
+          </div> 
+
+          {(() => {
+            const ant = territorial?.comparativo?.resumenAnterior;
+            const fechaAntCorta = territorial?.comparativo?.fechaAnterior
+              ? new Date(`${String(territorial.comparativo.fechaAnterior).slice(0, 10)}T12:00:00`).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" })
+              : null;
+
+            const embAct = territorialResumen?.embarazos || 0;
+            const ctrlAct = territorialResumen?.controladas || 0;
+            const cobAct = territorialResumen?.cobertura || 0;
+            const cenCtrlAct = territorialResumen?.efectoresConControl || 0;
+
+            const diffEmb = ant ? embAct - (ant.embarazos || 0) : 0;
+            const diffCtrl = ant ? ctrlAct - (ant.controladas || 0) : 0;
+            const diffCob = ant ? Number((cobAct - (ant.cobertura || 0)).toFixed(1)) : 0;
+            const diffCen = ant ? cenCtrlAct - (ant.efectoresConControl || 0) : 0;
+
+            const fmtSign = (n: number) => `${n > 0 ? "+" : ""}${n.toLocaleString("es-AR")}`;
+            const fmtPp = (n: number) => `${n > 0 ? "+" : ""}${n.toFixed(1).replace(".", ",")} pp`;
+
+            return (
+              <div className={classesForStyle({ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", marginTop: 20, borderTop: "1px solid #D9E0E7", borderBottom: "1px solid #D9E0E7" })}>
+                <div className={classesForStyle({ padding: "16px 18px 16px 0" })}>
+                  <span className={classesForStyle({ fontSize: 12, fontWeight: 600, color: "#64748B", textTransform: "uppercase" })}>Embarazos en curso</span>
+                  <p className={classesForStyle({ margin: "5px 0 0", fontSize: 30, lineHeight: 1.1, fontWeight: 700, color: "#1E293B", fontVariantNumeric: "tabular-nums" })}>
+                    {embAct.toLocaleString("es-AR")}
+                  </p>
+                  {ant && fechaAntCorta && (
+                    <span className={classesForStyle({ display: "block", marginTop: 4, fontSize: 12, fontWeight: 600, color: diffEmb >= 0 ? "#15803D" : "#B91C1C" })}>
+                      {fmtSign(diffEmb)} vs {fechaAntCorta} ({(ant.embarazos || 0).toLocaleString("es-AR")})
+                    </span>
+                  )}
+                </div>
+
+                <div className={classesForStyle({ padding: "16px 18px", borderLeft: "1px solid #D9E0E7" })}>
+                  <span className={classesForStyle({ fontSize: 12, fontWeight: 600, color: "#15803D", textTransform: "uppercase" })}>Controladas en 40 días</span>
+                  <p className={classesForStyle({ margin: "5px 0 0", fontSize: 30, lineHeight: 1.1, fontWeight: 700, color: "#15803D", fontVariantNumeric: "tabular-nums" })}>
+                    {ctrlAct.toLocaleString("es-AR")}
+                  </p>
+                  {ant && fechaAntCorta && (
+                    <span className={classesForStyle({ display: "block", marginTop: 4, fontSize: 12, fontWeight: 600, color: diffCtrl >= 0 ? "#15803D" : "#B91C1C" })}>
+                      {fmtSign(diffCtrl)} vs {fechaAntCorta} ({(ant.controladas || 0).toLocaleString("es-AR")})
+                    </span>
+                  )}
+                </div>
+
+                <div className={classesForStyle({ padding: "16px 18px", borderLeft: "1px solid #D9E0E7" })}>
+                  <span className={classesForStyle({ fontSize: 12, fontWeight: 600, color: "#2B4C7E", textTransform: "uppercase" })}>Cobertura reportada</span>
+                  <p className={classesForStyle({ margin: "5px 0 0", fontSize: 30, lineHeight: 1.1, fontWeight: 700, color: "#2B4C7E", fontVariantNumeric: "tabular-nums" })}>
+                    {cobAct.toFixed(1).replace(".", ",")}%
+                  </p>
+                  {ant && fechaAntCorta && (
+                    <span className={classesForStyle({ display: "block", marginTop: 4, fontSize: 12, fontWeight: 600, color: diffCob >= 0 ? "#15803D" : "#B91C1C" })}>
+                      {fmtPp(diffCob)} vs {fechaAntCorta} ({(ant.cobertura || 0).toFixed(1).replace(".", ",")}%)
+                    </span>
+                  )}
+                </div>
+
+                <div className={classesForStyle({ padding: "16px 18px", borderLeft: "1px solid #D9E0E7" })}>
+                  <span className={classesForStyle({ fontSize: 12, fontWeight: 600, color: "#64748B", textTransform: "uppercase" })}>Centros con control reportado</span>
+                  <p className={classesForStyle({ margin: "5px 0 0", fontSize: 30, lineHeight: 1.1, fontWeight: 700, color: "#1E293B", fontVariantNumeric: "tabular-nums" })}>
+                    {cenCtrlAct.toLocaleString("es-AR")} <span className={classesForStyle({ fontSize: 16, fontWeight: 500, color: "#64748B" })}>/ {(territorialResumen?.efectoresConEmbarazos || 0).toLocaleString("es-AR")}</span>
+                  </p>
+                  {ant && fechaAntCorta && (
+                    <span className={classesForStyle({ display: "block", marginTop: 4, fontSize: 12, fontWeight: 600, color: diffCen >= 0 ? "#15803D" : "#B91C1C" })}>
+                      {fmtSign(diffCen)} centros vs {fechaAntCorta} ({(ant.efectoresConControl || 0).toLocaleString("es-AR")})
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           <div className={classesForStyle({ marginTop: 20 })}>
             <div className={classesForStyle({ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, marginBottom: 10 })}>
