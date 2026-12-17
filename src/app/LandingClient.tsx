@@ -101,7 +101,7 @@ export default function LandingClient({ checkPortal }: { checkPortal: boolean })
           
           <h1 className={styles.title}>
             Seguimiento de Embarazadas <br />
-            <span className={styles.highlight}>Alto Riesgo</span>
+            
           </h1>
 
           {/* Mientras se valida la sesión compartida, evitamos mostrar el formulario. */}
