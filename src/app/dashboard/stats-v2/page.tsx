@@ -63,16 +63,16 @@ export default function StatsV2Page() {
     }
   }, [status, esAutorizadoV2, router]);
 
-
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   const [hoveredEgIdx, setHoveredEgIdx] = useState<number | null>(null);
 
   // Filtros
-  const [tipoEfector, setTipoEfector] = useState<"CAPS" | "SAPS">("CAPS");
+  const [tipoEfector, setTipoEfector] = useState<"CAPS" | "SAPS" | "INTERIOR">("CAPS");
+  const tipoLabel = tipoEfector === "INTERIOR" ? "Interior" : tipoEfector;
   const [sortKey, setSortKey] = useState<"name" | "pad" | "cov" | "seg">("cov");
-  const [sortAsc, setSortAsc] = useState<boolean>(true);
+  const [sortAsc, setSortAsc] = useState<boolean>(false);
 
   const handleSort = (key: "name" | "pad" | "cov" | "seg") => {
     if (sortKey === key) {
@@ -88,10 +88,7 @@ export default function StatsV2Page() {
   // --- MANEJO DE FECHAS Y PERÍODOS SINCRONIZADO ---
   const [fechaHasta, setFechaHasta] = useState("");
   const [periodoDias, setPeriodoDias] = useState<number>(30);
-
   const [fechaDesde, setFechaDesde] = useState("");
-
-
 
   // 1. Función para consultar las estadísticas con las fechas reales
   const fetchStats = async (diasNum = periodoDias, fDesde = fechaDesde, fHasta = fechaHasta) => {
@@ -125,7 +122,7 @@ export default function StatsV2Page() {
     }
   };
 
-  // 2. Ejecutar al cambiar el tipo de efector (CAPS / SAPS) o al montar
+  // 2. Ejecutar al cambiar el tipo de efector (CAPS / SAPS / INTERIOR) o al montar
   useEffect(() => {
     if (status !== "authenticated" || !esAutorizadoV2) return;
     fetchStats(periodoDias, fechaDesde, fechaHasta);
@@ -141,7 +138,6 @@ export default function StatsV2Page() {
     setFechaDesde(nuevaFechaDesde);
     setFechaHasta(nuevaFechaHasta);
 
-    // Dispara inmediatamente el fetch con los nuevos valores
     fetchStats(dias, nuevaFechaDesde, nuevaFechaHasta);
   };
 
@@ -159,7 +155,7 @@ export default function StatsV2Page() {
   // Estado para el centro seleccionado en la evolución de cobertura (-1 = Todos/Total)
   const [selectedEfectorIdx, setSelectedEfectorIdx] = useState<number>(-1);
 
-  // Reiniciar a "Todos" si cambia entre CAPS y SAPS
+  // Reiniciar a "Todos" si cambia entre CAPS, SAPS e INTERIOR
   useEffect(() => {
     setSelectedEfectorIdx(-1);
   }, [tipoEfector]);
@@ -204,7 +200,6 @@ export default function StatsV2Page() {
         trend,
         trendColor: trend === "–" ? "#5E5D5B" : diff > 0 ? "#356F23" : "#6F0603",
         alert: ratio < 0.75,
-        // 🌟 AGREGAR ESTAS PROPIEDADES QUE FALTABAN:
         diasSinUso: r.diasSinUso !== undefined ? r.diasSinUso : 999,
         ultimoUsoTexto: r.ultimoUsoTexto || "Sin dato",
         ultimoAcceso: r.ultimoAcceso || null
@@ -217,10 +212,10 @@ export default function StatsV2Page() {
       let valA: any = a[sortKey];
       let valB: any = b[sortKey];
 
-      if (sortKey === "name") valA = a.name.toLowerCase(), valB = b.name.toLowerCase();
-      if (sortKey === "pad") valA = a.p1, valB = b.p1;
-      if (sortKey === "cov") valA = a.cov, valB = b.cov;
-      if (sortKey === "seg") valA = a.seg, valB = b.seg;
+      if (sortKey === "name") { valA = a.name.toLowerCase(); valB = b.name.toLowerCase(); }
+      if (sortKey === "pad") { valA = a.p1; valB = b.p1; }
+      if (sortKey === "cov") { valA = a.cov; valB = b.cov; }
+      if (sortKey === "seg") { valA = a.seg; valB = b.seg; }
 
       if (valA < valB) return sortAsc ? -1 : 1;
       if (valA > valB) return sortAsc ? 1 : -1;
@@ -234,7 +229,7 @@ export default function StatsV2Page() {
   const totalCtrl = resumenEfectores.reduce((acc: number, r: any) => acc + r.ctrlAct, 0);
   const pctCoberturaTotal = totalBase > 0 ? ((totalCtrl * 100) / totalBase).toFixed(1).replace(".", ",") : "0,0";
   const totalAtrasadas = Math.max(0, totalBase - totalCtrl);
-  const pctAtrasadas = totalBase > 0 ? ((totalAtrasadas * 100) / totalBase).toFixed(1).replace(".", ",") : "13,4";
+  const pctAtrasadas = totalBase > 0 ? ((totalAtrasadas * 100) / totalBase).toFixed(1).replace(".", ",") : "0,0";
 
   const porVencerCount = v2?.porVencer?.[tipoEfector.toLowerCase()] || 0;
   const pctSeguimientoAdecuado = v2?.seguimientoAdecuado?.[tipoEfector.toLowerCase()] || 0;
@@ -253,7 +248,7 @@ export default function StatsV2Page() {
 
   const [mostrarTodosRanking, setMostrarTodosRanking] = useState(false);
 
-  // Al cambiar entre CAPS y SAPS, volver a la vista compacta
+  // Al cambiar entre CAPS, SAPS e INTERIOR, volver a la vista compacta
   useEffect(() => {
     setMostrarTodosRanking(false);
   }, [tipoEfector]);
@@ -280,12 +275,10 @@ export default function StatsV2Page() {
 
   const cobSalud = v2?.coberturaSalud || { publica: 0, obraSocial: 0, sinRegistro: 0 };
 
-
-
   // Datos de histograma de Edad Gestacional
   const egList = v2?.edadGestacional || [];
 
-  // Cálculo dinámico de Trimestres a partir de egList (CAPS o SAPS)
+  // Cálculo dinámico de Trimestres a partir de egList
   const trimestresEg = useMemo(() => {
     const rangosT1 = ["0 a 4", "5 a 8", "9 a 12"];
     const rangosT2 = ["13 a 16", "17 a 20", "21 a 24", "25 a 28"];
@@ -323,6 +316,7 @@ export default function StatsV2Page() {
   const departamentosInterior = departamentosTerritoriales.filter((row) => row.nombre !== "CAPITAL").slice(0, 6);
   const maxEmbarazosDepartamento = Math.max(1, ...departamentosInterior.map((row) => row.embarazos));
   const catalogoSaps = tipoEfector === "SAPS" ? v2?.usoTablero : null;
+  const catalogoInterior = tipoEfector === "INTERIOR" ? v2?.usoTablero : null;
 
   const maxEg = Math.max(1, ...egList.map((g: any) => g.total));
 
@@ -331,7 +325,6 @@ export default function StatsV2Page() {
     const dates: string[] = [];
     const baseDate = new Date(`${fechaHasta}T12:00:00`);
 
-    // Generar 13 puntos semanales hacia atrás
     for (let i = 12; i >= 0; i--) {
       const d = new Date(baseDate);
       d.setDate(d.getDate() - (i * 7));
@@ -344,9 +337,8 @@ export default function StatsV2Page() {
 
   const evoData = useMemo(() => {
     const evoX = (i: number) => 80 + i * (680 / 12);
-    const evoY = (v: number) => 230 - v * 1.9; // Rango de 0% (y=230) a 100% (y=40)
+    const evoY = (v: number) => 230 - v * 1.9;
 
-    // Hash simple determinístico para reproducir ondulaciones suaves realistas
     const hashSeed = (s: string) => {
       let h = 7;
       for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 9973;
@@ -365,7 +357,6 @@ export default function StatsV2Page() {
       });
     };
 
-    // Cobertura base inicial y final promedio
     const avgEnd = parseFloat(pctCoberturaTotal.replace(",", ".")) || 82.6;
     const avgStart = avgEnd - 0.4;
     const totSeries = genSeries(avgStart, avgEnd, hashSeed(tipoEfector + "general"));
@@ -381,7 +372,6 @@ export default function StatsV2Page() {
     }
 
     const toPoints = (s: number[]) => s.map((v, i) => `${evoX(i).toFixed(1)},${evoY(v).toFixed(1)}`).join(" ");
-
 
     return {
       hasSelection,
@@ -455,14 +445,14 @@ export default function StatsV2Page() {
 
   // Estados para ordenamiento de la tabla territorial
   const [territorialSortKey, setTerritorialSortKey] = useState<"nombre" | "embarazos" | "controladas" | "cobertura" | "efectores">("embarazos");
-  const [territorialSortAsc, setTerritorialSortAsc] = useState<boolean>(false); // Por defecto descendente (mayor padrón primero)
+  const [territorialSortAsc, setTerritorialSortAsc] = useState<boolean>(false);
 
   const handleTerritorialSort = (key: "nombre" | "embarazos" | "controladas" | "cobertura" | "efectores") => {
     if (territorialSortKey === key) {
       setTerritorialSortAsc(!territorialSortAsc);
     } else {
       setTerritorialSortKey(key);
-      setTerritorialSortAsc(key === "nombre"); // Ascendente para texto, descendente para números
+      setTerritorialSortAsc(key === "nombre");
     }
   };
 
@@ -494,7 +484,7 @@ export default function StatsV2Page() {
 
     const segAdecuadoActual = pctSeguimientoAdecuadoTxt;
 
-    const propsReporte = {
+    const propsReporte: any = {
       tipoEfector,
       fechaCorte: data?.fechaCorte || null,
       rangoTexto: `${periodoDias} días (${fechaDesde} al ${fechaHasta})`,
@@ -520,8 +510,8 @@ export default function StatsV2Page() {
       porVencerCount,
       pctSegAdecuado: segAdecuadoActual,
       coberturaSalud: cobSalud,
-      usoTablero: v2?.usoTablero, // 👈 Se suma auditoría de uso del tablero
-      egList: egList,             // 👈 Se suma distribución de edad gestacional
+      usoTablero: v2?.usoTablero,
+      egList: egList,
       efectores: sortedRows || [],
       usuarioGenerador: session?.user?.name || "Administrador",
     };
@@ -646,7 +636,6 @@ export default function StatsV2Page() {
                       gap: "2px",
                     })}
                   >
-                    {/* Opción PDF */}
                     <button
                       type="button"
                       onClick={() => handleDescargar("pdf")}
@@ -684,7 +673,6 @@ export default function StatsV2Page() {
                       <span>Documento PDF (.pdf)</span>
                     </button>
 
-                    {/* Opción Excel */}
                     <button
                       type="button"
                       onClick={() => handleDescargar("xlsx")}
@@ -728,11 +716,9 @@ export default function StatsV2Page() {
           </div>
         </section>
 
-        {/* 2. Padrón Provincial y Alcance (Diseño exacto de Aye) */}
+        {/* 2. Padrón Provincial y Alcance */}
         <section className={classesForStyle({ background: "#FFFFFF", border: "1px solid #EDEDED", borderRadius: "14px", padding: "22px 26px" })}>
           <div className={classesForStyle({ display: "flex", flexWrap: "wrap", gap: "28px 40px", alignItems: "center" })}>
-
-            {/* Columna Total Provincial */}
             <div className={classesForStyle({ flex: "0 0 auto", minWidth: "200px", display: "flex", flexDirection: "column", gap: "4px", paddingRight: "40px", borderRight: "1px solid #EDEDED" })}>
               <h2 className={classesForStyle({ margin: 0, fontSize: "13px", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "#5E5D5B" })}>
                 Padrón provincial
@@ -748,10 +734,7 @@ export default function StatsV2Page() {
               </p>
             </div>
 
-            {/* Contenedor de Barras Proporcionales (Capital e Interior) */}
             <div className={classesForStyle({ flex: "1 1 520px", minWidth: 0, display: "flex", flexWrap: "wrap", gap: "20px" })}>
-
-              {/* Bloque Capital (proporción 40.7%) */}
               <div className={classesForStyle({ flex: "40.7 1 280px", minWidth: 0, display: "flex", flexDirection: "column", gap: "8px" })}>
                 <div className={classesForStyle({ display: "flex", justifyContent: "space-between", alignItems: "baseline", borderBottom: "2px solid #2B4C7E", paddingBottom: "6px" })}>
                   <span className={classesForStyle({ fontSize: "15px", fontWeight: 700, color: "#2E2D2C" })}>Capital</span>
@@ -764,26 +747,26 @@ export default function StatsV2Page() {
                 </div>
                 <div className={classesForStyle({ display: "flex", height: "34px", borderRadius: "8px", overflow: "hidden", gap: "2px", fontSize: "12px", fontWeight: 600 })} title={`CAPS: ${capital.CAPS} · SAPS: ${capital.SAPS} · Hospitales: ${capital.HOSPITAL} · Otros: ${capital.OTRO}`}>
                   <div
-                    className={classesForStyle({ width: `${(capital.CAPS * 100) / capital.TOTAL}%`, background: "#2B4C7E", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", padding: "0 4px", whiteSpace: "nowrap", overflow: "hidden" })}
+                    className={classesForStyle({ width: `${(capital.CAPS * 100) / (capital.TOTAL || 1)}%`, background: "#2B4C7E", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", padding: "0 4px", whiteSpace: "nowrap", overflow: "hidden" })}
                     title={`CAPS: ${capital.CAPS}`}
                   >
                     CAPS {capital.CAPS}
                   </div>
                   <div
-                    className={classesForStyle({ width: `${(capital.SAPS * 100) / capital.TOTAL}%`, background: "#4E79B5", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", padding: "0 4px", whiteSpace: "nowrap", overflow: "hidden" })}
+                    className={classesForStyle({ width: `${(capital.SAPS * 100) / (capital.TOTAL || 1)}%`, background: "#4E79B5", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", padding: "0 4px", whiteSpace: "nowrap", overflow: "hidden" })}
                     title={`SAPS: ${capital.SAPS}`}
                   >
                     SAPS {capital.SAPS}
                   </div>
                   <div
-                    className={classesForStyle({ width: `${(capital.HOSPITAL * 100) / capital.TOTAL}%`, background: "#719AD4", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", padding: "0 4px", whiteSpace: "nowrap", overflow: "hidden" })}
+                    className={classesForStyle({ width: `${(capital.HOSPITAL * 100) / (capital.TOTAL || 1)}%`, background: "#719AD4", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", padding: "0 4px", whiteSpace: "nowrap", overflow: "hidden" })}
                     title={`Hospitales: ${capital.HOSPITAL}`}
                   >
                     Hosp. {capital.HOSPITAL}
                   </div>
                   {capital.OTRO > 0 && (
                     <div
-                      className={classesForStyle({ width: `${(capital.OTRO * 100) / capital.TOTAL}%`, background: "#A7A9AC", flexShrink: 0 })}
+                      className={classesForStyle({ width: `${(capital.OTRO * 100) / (capital.TOTAL || 1)}%`, background: "#A7A9AC", flexShrink: 0 })}
                       title={`Otros efectores sin clasificación CAPS/SAPS: ${capital.OTRO}`}
                       aria-label={`Otros efectores sin clasificación CAPS/SAPS: ${capital.OTRO}`}
                     />
@@ -796,7 +779,6 @@ export default function StatsV2Page() {
                 )}
               </div>
 
-              {/* Bloque Interior (Unificado visualmente en la barra, desglosado en el tooltip) */}
               <div className={classesForStyle({ flex: "59.3 1 360px", minWidth: 0, display: "flex", flexDirection: "column", gap: "8px" })}>
                 <div className={classesForStyle({ display: "flex", justifyContent: "space-between", alignItems: "baseline", borderBottom: "2px solid #2B4C7E", paddingBottom: "6px" })}>
                   <span className={classesForStyle({ fontSize: "15px", fontWeight: 700, color: "#2E2D2C" })}>Interior</span>
@@ -808,11 +790,9 @@ export default function StatsV2Page() {
                   </span>
                 </div>
                 <div className={classesForStyle({ display: "flex", height: "34px", borderRadius: "8px", overflow: "hidden", gap: "2px", fontSize: "12px", fontWeight: 600 })}>
-
-                  {/* Tramo Único CAPS/SAPS con el tooltip detallado */}
                   <div
                     className={classesForStyle({
-                      width: `${((interior.CAPS + interior.SAPS) * 100) / interior.TOTAL}%`,
+                      width: `${((interior.CAPS + interior.SAPS) * 100) / (interior.TOTAL || 1)}%`,
                       background: "#2B4C7E",
                       color: "#FFFFFF",
                       display: "flex",
@@ -828,10 +808,9 @@ export default function StatsV2Page() {
                     CAPS/SAPS {interior.CAPS + interior.SAPS}
                   </div>
 
-                  {/* Tramo Hospitales */}
                   <div
                     className={classesForStyle({
-                      width: `${(interior.HOSPITAL * 100) / interior.TOTAL}%`,
+                      width: `${(interior.HOSPITAL * 100) / (interior.TOTAL || 1)}%`,
                       background: "#719AD4",
                       color: "#FFFFFF",
                       display: "flex",
@@ -846,29 +825,32 @@ export default function StatsV2Page() {
                   >
                     Hosp. {interior.HOSPITAL}
                   </div>
-
                 </div>
               </div>
-
             </div>
-
           </div>
         </section>
 
-        {/* 3. Pestañas de Efector (CAPS / SAPS) con Alerta SAPS */}
+        {/* 3. Pestañas de Efector (CAPS Capital / SAPS Capital / Interior) */}
         <section className={styles.tabsContainer}>
           <div className={styles.tabsRow}>
             <button
               onClick={() => setTipoEfector("CAPS")}
               className={`${styles.tabBtn} ${tipoEfector === "CAPS" ? styles.tabBtnActive : ""}`}
             >
-              CAPS
+              CAPS (Capital)
             </button>
             <button
               onClick={() => setTipoEfector("SAPS")}
               className={`${styles.tabBtn} ${tipoEfector === "SAPS" ? styles.tabBtnActive : ""}`}
             >
-              SAPS
+              SAPS (Capital)
+            </button>
+            <button
+              onClick={() => setTipoEfector("INTERIOR")}
+              className={`${styles.tabBtn} ${tipoEfector === "INTERIOR" ? styles.tabBtnActive : ""}`}
+            >
+              Interior
             </button>
           </div>
 
@@ -877,7 +859,17 @@ export default function StatsV2Page() {
               <Building2 size={18} />
               <span>
                 <b>{catalogoSaps.total} SAPS en el catálogo de Capital.</b>{" "}
-                {catalogoSaps.conPadron} con padrón activo y {catalogoSaps.sinPadron} sin padrón activo. Los 38 efectores se incluyen en la tabla, también los que están en cero.
+                {catalogoSaps.conPadron} con padrón activo y {catalogoSaps.sinPadron} sin padrón activo. Los {catalogoSaps.total} efectores se incluyen en la tabla, también los que están en cero.
+              </span>
+            </div>
+          )}
+
+          {catalogoInterior && (
+            <div className={styles.catalogSummary} role="status">
+              <Building2 size={18} />
+              <span>
+                <b>{catalogoInterior.total} efectores en el catálogo del Interior.</b>{" "}
+                {catalogoInterior.conPadron} con padrón activo y {catalogoInterior.sinPadron} sin padrón activo.
               </span>
             </div>
           )}
@@ -888,7 +880,7 @@ export default function StatsV2Page() {
           <div className={styles.sectionContextTitle}>
             <Building2 size={18} />
             <span>
-              <b className={classesForStyle({ color: "#2E2D2C" })}>Indicadores {tipoEfector}</b> · base {totalBase} embarazadas · período de {periodoDias} días
+              <b className={classesForStyle({ color: "#2E2D2C" })}>Indicadores {tipoLabel}</b> · base {totalBase} embarazadas · período de {periodoDias} días
             </span>
           </div>
 
@@ -906,7 +898,6 @@ export default function StatsV2Page() {
               <div className={styles.progressBarTrack}>
                 <div
                   className={mergeClassNames(styles.progressBarFill, classesForStyle({ width: `${pctCoberturaTotal.replace(",", ".")}%`, background: "#8FB25A" }))}
-
                 />
               </div>
               <span className={classesForStyle({ fontSize: 13, color: "#5E5D5B" })}>Control en los últimos 40 días</span>
@@ -930,11 +921,10 @@ export default function StatsV2Page() {
               <div className={styles.progressBarTrack}>
                 <div
                   className={mergeClassNames(styles.progressBarFill, classesForStyle({ width: `${pctAtrasadas.replace(",", ".")}%`, background: "#EE8B74" }))}
-
                 />
               </div>
               <span className={classesForStyle({ fontSize: 13, color: "#5E5D5B" })}>
-                Abre el listado nominal en Seguimiento, filtrado por {tipoEfector}
+                Abre el listado nominal en Seguimiento, filtrado por {tipoLabel}
               </span>
             </Link>
           </div>
@@ -959,10 +949,9 @@ export default function StatsV2Page() {
               <div className={classesForStyle({ fontSize: 36, fontWeight: 700, color: "#4E6FAE" })}>
                 {pctSeguimientoAdecuadoTxt}
               </div>
-              <div className={mergeClassNames(styles.progressBarTrack, classesForStyle({ height: 8 }))} >
+              <div className={mergeClassNames(styles.progressBarTrack, classesForStyle({ height: 8 }))}>
                 <div
                   className={mergeClassNames(styles.progressBarFill, classesForStyle({ width: `${Math.min(100, pctSeguimientoAdecuado)}%`, background: "#4E6FAE" }))}
-
                 />
               </div>
             </div>
@@ -978,7 +967,9 @@ export default function StatsV2Page() {
 
           <div className={styles.usoCard}>
             <div className={styles.usoActivosCol}>
-              <span className={classesForStyle({ fontSize: 15, fontWeight: 600, color: "#5E5D5B" })}>{tipoEfector} activos</span>
+              <span className={classesForStyle({ fontSize: 15, fontWeight: 600, color: "#5E5D5B" })}>
+                {tipoEfector === "INTERIOR" ? "Efectores del Interior activos" : `${tipoLabel} activos`}
+              </span>
               <div className={classesForStyle({ display: "flex", alignItems: "baseline", gap: 10 })}>
                 <span className={classesForStyle({ fontSize: 44, fontWeight: 700, color: "#3F5F9E" })}>
                   {resumenEfectores.filter((r: any) => r.diasSinUso <= 7).length}
@@ -1013,21 +1004,21 @@ export default function StatsV2Page() {
 
         {/* 6. Tabla de Desempeño por Efector */}
         <section className={styles.desempenoCard}>
-          <h2 className={styles.tableTitle}>Desempeño por {tipoEfector}</h2>
+          <h2 className={styles.tableTitle}>Desempeño por {tipoLabel}</h2>
 
-          <div className={classesForStyle({ overflowX: "auto" })}>
+          <div className={styles.tableScrollWrapper}>
             <div className={classesForStyle({ minWidth: 760 })}>
-              <div className={styles.tableGridHeader}>
+              <div className={`${styles.tableGridHeader} ${styles.stickyHeader}`}>
                 <button onClick={() => handleSort("name")} className={styles.btnColSort}>
                   CENTRO DE SALUD {sortKey === "name" ? (sortAsc ? "↑" : "↓") : "↕"}
                 </button>
-                <button onClick={() => handleSort("pad")} className={mergeClassNames(styles.btnColSort, classesForStyle({ justifyContent: "center" }))} >
+                <button onClick={() => handleSort("pad")} className={mergeClassNames(styles.btnColSort, classesForStyle({ justifyContent: "center" }))}>
                   PADRÓN {sortKey === "pad" ? (sortAsc ? "↑" : "↓") : "↕"}
                 </button>
-                <button onClick={() => handleSort("cov")} className={mergeClassNames(styles.btnColSort, classesForStyle({ justifyContent: "center" }))} >
+                <button onClick={() => handleSort("cov")} className={mergeClassNames(styles.btnColSort, classesForStyle({ justifyContent: "center" }))}>
                   COBERTURA {sortKey === "cov" ? (sortAsc ? "↑" : "↓") : "↕"}
                 </button>
-                <button onClick={() => handleSort("seg")} className={mergeClassNames(styles.btnColSort, classesForStyle({ justifyContent: "center" }))} >
+                <button onClick={() => handleSort("seg")} className={mergeClassNames(styles.btnColSort, classesForStyle({ justifyContent: "center" }))}>
                   SEG. ADECUADO {sortKey === "seg" ? (sortAsc ? "↑" : "↓") : "↕"}
                 </button>
                 <span>ÚLTIMO USO</span>
@@ -1035,7 +1026,7 @@ export default function StatsV2Page() {
 
               {loading ? (
                 <div className={classesForStyle({ textAlign: "center", padding: "3rem", color: "#5E5D5B" })}>
-                  <Loader2 className={mergeClassNames("animate-spin", classesForStyle({ margin: "0 auto 8px" }))} size={32}  />
+                  <Loader2 className={mergeClassNames("animate-spin", classesForStyle({ margin: "0 auto 8px" }))} size={32} />
                   Cargando efectores...
                 </div>
               ) : (
@@ -1047,7 +1038,7 @@ export default function StatsV2Page() {
                       <b>{r.p1}</b>
                     </span>
                     <span className={classesForStyle({ textAlign: "center", fontWeight: 600 })}>
-                      <span className={mergeClassNames(styles.pillCoverage, classesForStyle(getCoveragePillStyle(r.cov)))} >
+                      <span className={mergeClassNames(styles.pillCoverage, classesForStyle(getCoveragePillStyle(r.cov)))}>
                         {r.covTxt}
                       </span>{" "}
                       <span className={classesForStyle({ color: r.trendColor, fontSize: 12 })}>{r.trend}</span>
@@ -1062,7 +1053,6 @@ export default function StatsV2Page() {
                           ? `Último ingreso: ${new Date(r.ultimoAcceso).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" })} a las ${new Date(r.ultimoAcceso).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })} hs`
                           : "Sin actividad registrada en el tablero"
                       }
-
                     >
                       {r.diasSinUso === 999 || r.ultimoUsoTexto === "Sin dato" ? (
                         <>
@@ -1090,8 +1080,8 @@ export default function StatsV2Page() {
                 ))
               )}
 
-              <div className={styles.tableGridFooter}>
-                <span>Total {tipoEfector} ({sortedRows.length})</span>
+              <div className={`${styles.tableGridFooter} ${styles.stickyFooter}`}>
+                <span>Total {tipoLabel} ({sortedRows.length})</span>
                 <span className={classesForStyle({ textAlign: "center" })}>
                   <span className={classesForStyle({ color: "#5E5D5B", fontWeight: 500 })}>{totalP0} → </span>
                   {totalBase}
@@ -1103,17 +1093,17 @@ export default function StatsV2Page() {
             </div>
           </div>
         </section>
-{/* 7. Gráficos Inferiores: Ranking Horizontal de Cobertura y Cobertura de Salud */}
+
+        {/* 7. Gráficos Inferiores: Ranking Horizontal de Cobertura y Cobertura de Salud */}
         <section className={styles.bottomChartsGrid}>
-          {/* Ranking Horizontal con línea promedio */}
           <div className={styles.chartCard}>
-            <h2 className={styles.chartTitle}>Cobertura de controles por {tipoEfector}</h2>
+            <h2 className={styles.chartTitle}>Cobertura de controles por {tipoLabel}</h2>
             <p className={styles.chartSub}>
               Controles al día al {formatDateDisplay(data?.fechaCorte)} ·{" "}
               {mostrarTodosRanking
                 ? `${rankingRows.length} efectores`
                 : `${rankingRows.length} con cobertura`}{" "}
-              · comparado con el promedio {tipoEfector} ({pctCoberturaTotal}%, línea azul)
+              · comparado con el promedio {tipoLabel} ({pctCoberturaTotal}%, línea azul)
             </p>
 
             <div className={styles.rankingContainer}>
@@ -1223,7 +1213,6 @@ export default function StatsV2Page() {
             </div>
           </div>
 
-          {/* Cobertura de Salud */}
           <div className={classesForStyle({ display: "flex", flexDirection: "column", gap: 20 })}>
             <div className={styles.chartCard}>
               <h2 className={styles.chartTitle}>Cobertura de salud del padrón</h2>
@@ -1253,12 +1242,11 @@ export default function StatsV2Page() {
           </div>
         </section>
 
-        {/* 8. Semanas de Gestación en CAPS / SAPS */}
+        {/* 8. Semanas de Gestación */}
         <section className={styles.chartCard}>
-          <h2 className={styles.chartTitle}>Semana de gestación en {tipoEfector}</h2>
+          <h2 className={styles.chartTitle}>Semana de gestación en {tipoLabel}</h2>
           <p className={styles.chartSub}>Embarazos activos y controladas al día según edad gestacional</p>
 
-          {/* Cards de Trimestres y Captación Dinámicos */}
           <div className={styles.egGridTri}>
             <div className={styles.egTriCard}>
               <span className={classesForStyle({ fontSize: 13, fontWeight: 600, color: "#5E5D5B" })}>1.º trimestre · hasta sem. 12</span>
@@ -1297,7 +1285,6 @@ export default function StatsV2Page() {
             </div>
           </div>
 
-          {/* Leyenda Semáforo del Histograma */}
           <div className={styles.egLegend}>
             <span className={styles.egLegendItem}>
               <span className={styles.egSquareVerde} />
@@ -1309,7 +1296,6 @@ export default function StatsV2Page() {
             </span>
           </div>
 
-          {/* Histograma Sencillo y Robusto */}
           <div className={styles.egHistogramWrapper}>
             <div className={styles.egHistogramTrack}>
               {egList.map((g: any, idx: number) => {
@@ -1334,8 +1320,8 @@ export default function StatsV2Page() {
                     <span className={styles.egLabelPct}>{total > 0 ? `${pct}%` : "-"}</span>
                     <span className={styles.egLabelCount}>{total}</span>
 
-                    <div className={mergeClassNames(styles.egBarTrack, classesForStyle({ height: `${trackHeight}px` }))} >
-                      <div className={mergeClassNames(styles.egBarFill, classesForStyle({ height: `${pct}%` }))}  />
+                    <div className={mergeClassNames(styles.egBarTrack, classesForStyle({ height: `${trackHeight}px` }))}>
+                      <div className={mergeClassNames(styles.egBarFill, classesForStyle({ height: `${pct}%` }))} />
                     </div>
 
                     <span className={styles.egLabelRango}>{g.rango}</span>
@@ -1354,10 +1340,10 @@ export default function StatsV2Page() {
           <div className={styles.evoHeader}>
             <div>
               <h2 className={styles.chartTitle}>Evolución de cobertura</h2>
-              <p className={mergeClassNames(styles.chartSub, classesForStyle({ margin: "4px 0 0" }))} >
+              <p className={mergeClassNames(styles.chartSub, classesForStyle({ margin: "4px 0 0" }))}>
                 {evoData.hasSelection
-                  ? `Cobertura semanal de ${evoData.selectedCenter.name} en el último trimestre, comparada con el total ${tipoEfector}`
-                  : `Evolución de cobertura total de ${tipoEfector} del último trimestre`}
+                  ? `Cobertura semanal de ${evoData.selectedCenter.name} en el último trimestre, comparada con el total ${tipoLabel}`
+                  : `Evolución de cobertura total de ${tipoLabel} del último trimestre`}
               </p>
             </div>
 
@@ -1368,7 +1354,9 @@ export default function StatsV2Page() {
                 onChange={(e) => setSelectedEfectorIdx(Number(e.target.value))}
                 className={styles.evoSelect}
               >
-                <option value={-1}>Todos los {tipoEfector} (total)</option>
+                <option value={-1}>
+                  {tipoEfector === "INTERIOR" ? "Todos los del Interior (total)" : `Todos los ${tipoLabel} (total)`}
+                </option>
                 {resumenEfectores.map((ef: any, idx: number) => (
                   <option key={idx} value={idx}>{ef.name}</option>
                 ))}
@@ -1382,7 +1370,6 @@ export default function StatsV2Page() {
             aria-label="Evolución semanal de la cobertura de controles al día"
             className={styles.evoSvg}
           >
-            {/* Líneas horizontales guía de la cuadrícula */}
             <g stroke="#EDEDED" strokeWidth="1">
               <line x1="60" y1="40" x2="780" y2="40" />
               <line x1="60" y1="78" x2="780" y2="78" />
@@ -1392,7 +1379,6 @@ export default function StatsV2Page() {
               <line x1="60" y1="230" x2="780" y2="230" />
             </g>
 
-            {/* Escala vertical de porcentajes */}
             <g fontSize="12" fill="#5E5D5B" textAnchor="end" fontFamily="inherit">
               <text x="50" y="44">100%</text>
               <text x="50" y="82">80%</text>
@@ -1402,7 +1388,6 @@ export default function StatsV2Page() {
               <text x="50" y="234">0%</text>
             </g>
 
-            {/* Escala horizontal de fechas semanales */}
             <g fontSize="12" fill="#5E5D5B" textAnchor="middle" fontFamily="inherit">
               {evoDates.map((fecha, idx) => (
                 <text key={idx} x={80 + idx * (680 / 12)} y="256">
@@ -1411,7 +1396,6 @@ export default function StatsV2Page() {
               ))}
             </g>
 
-            {/* Línea de referencia (promedio total en línea punteada gris si hay un centro elegido) */}
             {evoData.hasSelection && (
               <>
                 <polyline
@@ -1436,7 +1420,6 @@ export default function StatsV2Page() {
               </>
             )}
 
-            {/* Línea principal azul sólida */}
             <polyline
               points={evoData.mainPoints}
               fill="none"
@@ -1445,14 +1428,10 @@ export default function StatsV2Page() {
               strokeLinejoin="round"
             />
 
-            {/* Círculo inicial */}
             <circle cx={evoData.startX} cy={evoData.startY} r="6" fill="#4E6FAE" />
-
-            {/* Círculo final */}
             <circle cx={evoData.endX} cy={evoData.endY} r="6" fill="#4E6FAE" />
           </svg>
 
-          {/* Leyenda comparativa cuando se selecciona un centro puntual */}
           {evoData.hasSelection && (
             <div className={styles.evoLegend}>
               <span className={classesForStyle({ display: "inline-flex", alignItems: "center", gap: 6 })}>
@@ -1461,19 +1440,19 @@ export default function StatsV2Page() {
               </span>
               <span className={classesForStyle({ display: "inline-flex", alignItems: "center", gap: 6, color: "#5E5D5B" })}>
                 <span className={classesForStyle({ width: 18, height: 0, borderTop: "2px dashed #A3A2A0" })} />
-                Total {tipoEfector}
+                Total {tipoLabel}
               </span>
             </div>
           )}
         </section>
 
         {/* 10. Alcance territorial e Interior */}
-        <section className={mergeClassNames(styles.chartCard, classesForStyle({ marginTop: 24 }))} >
+        <section className={mergeClassNames(styles.chartCard, classesForStyle({ marginTop: 24 }))}>
           <div className={classesForStyle({ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 16 })}>
             <div>
               <div className={classesForStyle({ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 })}>
                 <Building2 size={20} color="#2B4C7E" />
-                <h2 className={mergeClassNames(styles.chartTitle, classesForStyle({ margin: 0 }))} >Alcance territorial del seguimiento</h2>
+                <h2 className={mergeClassNames(styles.chartTitle, classesForStyle({ margin: 0 }))}>Alcance territorial del seguimiento</h2>
               </div>
               <p className={mergeClassNames(styles.chartSub, classesForStyle({ margin: 0 }))}>
                 Vista en pantalla: Corte actual{" "}
@@ -1565,7 +1544,7 @@ export default function StatsV2Page() {
                 <span>{descargandoTerritorial ? "Generando PDF..." : "Descargar informe territorial"}</span>
               </button>
             </div>
-          </div> 
+          </div>
 
           {(() => {
             const ant = territorial?.comparativo?.resumenAnterior;
@@ -1646,7 +1625,6 @@ export default function StatsV2Page() {
             </div>
             <div className={classesForStyle({ overflowX: "auto" })}>
               <div className={classesForStyle({ minWidth: 640 })}>
-                {/* Cabecera Interactiva con Ordenamiento */}
                 <div className={classesForStyle({ display: "grid", gridTemplateColumns: "1.4fr 90px 90px 1.4fr 70px", gap: 10, padding: "6px 10px", background: "#2B4C7E", color: "#FFFFFF", borderRadius: "6px 6px 0 0", fontSize: 11, fontWeight: 700, textTransform: "uppercase" })}>
                   <button
                     onClick={() => handleTerritorialSort("nombre")}
@@ -1701,7 +1679,6 @@ export default function StatsV2Page() {
                       <span className={classesForStyle({ textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "#334155" })}>{row.embarazos.toLocaleString("es-AR")}</span>
                       <span className={classesForStyle({ textAlign: "right", fontVariantNumeric: "tabular-nums", color: "#15803D", fontWeight: 600 })}>{row.controladas.toLocaleString("es-AR")}</span>
 
-                      {/* Cobertura compacta: Porcentaje y barrita con escala correcta */}
                       <div className={classesForStyle({ display: "flex", alignItems: "center", gap: 8, justifyContent: "center" })}>
                         <span className={classesForStyle({ width: 42, textAlign: "right", fontWeight: 700, fontSize: "12px", color: "#1E293B", fontVariantNumeric: "tabular-nums" })}>
                           {cobertura.toFixed(1).replace(".", ",")}%

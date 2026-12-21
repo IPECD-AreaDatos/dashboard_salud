@@ -35,13 +35,30 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const tipoEfector = searchParams.get("tipoEfector")?.toUpperCase() === "SAPS" ? "SAPS" : "CAPS";
+  const rawTipo = searchParams.get("tipoEfector")?.toUpperCase();
+  const tipoEfector: "CAPS" | "SAPS" | "INTERIOR" =
+    rawTipo === "SAPS" ? "SAPS" : rawTipo === "INTERIOR" ? "INTERIOR" : "CAPS";
   const periodoDias = Math.min(365, Math.max(1, Number.parseInt(searchParams.get("periodoDias") || "30", 10) || 30));
   const territorialDesdeParam = searchParams.get("territorialDesde");
   const territorialHastaParam = searchParams.get("territorialHasta");
-  const filtroEfector = tipoEfector === "SAPS"
-    ? "(s.coordinador ILIKE '%saps%' OR LOWER(s.nombre) LIKE '%saps%' OR LOWER(s.nombre) LIKE '%s.a.p.s.%')"
-    : "(s.coordinador ILIKE '%caps%' OR LOWER(s.nombre) LIKE '%caps%' OR LOWER(s.nombre) LIKE '%c.a.p.s.%')";
+
+  const filtroZona =
+    tipoEfector === "INTERIOR"
+      ? "LOWER(TRIM(COALESCE(s.departamento, 'CAPITAL'))) <> 'capital'"
+      : "LOWER(TRIM(COALESCE(s.departamento, 'CAPITAL'))) = 'capital'";
+
+  const filtroEfector =
+    tipoEfector === "SAPS"
+      ? "(s.coordinador ILIKE '%saps%' OR LOWER(s.nombre) LIKE '%saps%' OR LOWER(s.nombre) LIKE '%s.a.p.s.%')"
+      : tipoEfector === "CAPS"
+      ? "(s.coordinador ILIKE '%caps%' OR LOWER(s.nombre) LIKE '%caps%' OR LOWER(s.nombre) LIKE '%c.a.p.s.%')"
+      : "TRUE"; // En INTERIOR traemos todos los efectores (CAPS, SAPS y Hospitales)
+
+  // En Capital excluimos derivadas a maternidad; en Interior las dejamos para ver el total del efector
+  const filtroDerivacion =
+    tipoEfector === "INTERIOR"
+      ? "TRUE"
+      : "(p.nombre_centro_derivado IS NULL OR TRIM(p.nombre_centro_derivado) = '') AND p.derivacion_maternidad_id IS NULL";
 
   const resumenEfectoresSql = `
     WITH fecha_actual AS (
@@ -77,7 +94,7 @@ export async function GET(request: Request) {
         GROUP BY codigo_sisa
       ) u ON u.codigo_sisa = s.codigo_sisa
       WHERE ${filtroEfector}
-        AND LOWER(TRIM(COALESCE(s.departamento, 'CAPITAL'))) = 'capital'
+        AND ${filtroZona}
         AND NULLIF(TRIM(s.codigo_sisa), '') IS NOT NULL
       GROUP BY s.codigo_sisa
     ),
@@ -113,7 +130,7 @@ export async function GET(request: Request) {
         COUNT(DISTINCT p.id) FILTER (
           WHERE p.controles_1er_trim > 0
             AND p.cantidad_controles > ((p.eg_actual * 7) / 30)
-              - (CASE WHEN p.eg_actual < 14 THEN 1 WHEN p.eg_actual < 28 THEN 2 ELSE 3 END)
+- (CASE WHEN p.eg_actual < 14 THEN 1 WHEN p.eg_actual < 28 THEN 2 ELSE 3 END)
         ) AS seg_adecuado_act
       FROM public.pacientes_gold p
       JOIN public.efectores_sisa s ON s.codigo_sisa = p.sisa_centro_salud
@@ -121,10 +138,9 @@ export async function GET(request: Request) {
         AND p.fecha_probable_parto >= $1::date
         AND p.fecha_nacimiento IS NOT NULL
         AND COALESCE(p.en_red_perinatal_msp, true) = true
-        AND (p.nombre_centro_derivado IS NULL OR TRIM(p.nombre_centro_derivado) = '')
-        AND p.derivacion_maternidad_id IS NULL
+        AND ${filtroDerivacion}
         AND ${filtroEfector}
-        AND LOWER(TRIM(COALESCE(s.departamento, 'CAPITAL'))) = 'capital'
+        AND ${filtroZona}
       GROUP BY p.sisa_centro_salud
     )
     SELECT
@@ -183,7 +199,8 @@ export async function GET(request: Request) {
       AND COALESCE(p.en_red_perinatal_msp, true) = true
     GROUP BY 1, 2;
   `;
-const coberturaSql = `
+
+  const coberturaSql = `
     SELECT
       COUNT(DISTINCT p.id) FILTER (
         WHERE p.fuente_principal = 'sumar'
@@ -207,10 +224,9 @@ const coberturaSql = `
       AND p.fecha_probable_parto >= $1::date
       AND p.fecha_nacimiento IS NOT NULL
       AND COALESCE(p.en_red_perinatal_msp, true) = true
-      AND (p.nombre_centro_derivado IS NULL OR TRIM(p.nombre_centro_derivado) = '')
-      AND p.derivacion_maternidad_id IS NULL
+      AND ${filtroDerivacion}
       AND ${filtroEfector}
-      AND LOWER(TRIM(COALESCE(s.departamento, 'CAPITAL'))) = 'capital';
+      AND ${filtroZona};
   `;
 
   const edadGestacionalSql = `
@@ -250,10 +266,9 @@ const coberturaSql = `
         AND p.fecha_probable_parto >= $1::date
         AND p.fecha_nacimiento IS NOT NULL
         AND COALESCE(p.en_red_perinatal_msp, true) = true
-        AND (p.nombre_centro_derivado IS NULL OR TRIM(p.nombre_centro_derivado) = '')
-        AND p.derivacion_maternidad_id IS NULL
+        AND ${filtroDerivacion}
         AND ${filtroEfector}
-        AND LOWER(TRIM(COALESCE(s.departamento, 'CAPITAL'))) = 'capital'
+        AND ${filtroZona}
     ) q
     GROUP BY rango_eg, orden_num
     ORDER BY orden_num;
@@ -269,10 +284,9 @@ const coberturaSql = `
       AND p.fecha_probable_parto >= $1::date
       AND p.fecha_nacimiento IS NOT NULL
       AND COALESCE(p.en_red_perinatal_msp, true) = true
-      AND (p.nombre_centro_derivado IS NULL OR TRIM(p.nombre_centro_derivado) = '')
-      AND p.derivacion_maternidad_id IS NULL
+      AND ${filtroDerivacion}
       AND ${filtroEfector}
-      AND LOWER(TRIM(COALESCE(s.departamento, 'CAPITAL'))) = 'capital';
+      AND ${filtroZona};
   `;
 
   const porVencerSql = `
@@ -283,9 +297,8 @@ const coberturaSql = `
       AND p.fecha_probable_parto >= $1::date
       AND p.fecha_nacimiento IS NOT NULL
       AND COALESCE(p.en_red_perinatal_msp, true) = true
-      AND LOWER(TRIM(COALESCE(s.departamento, 'CAPITAL'))) = 'capital'
-      AND (p.nombre_centro_derivado IS NULL OR TRIM(p.nombre_centro_derivado) = '')
-      AND p.derivacion_maternidad_id IS NULL
+      AND ${filtroZona}
+      AND ${filtroDerivacion}
       AND p.fecha_ultimo_control IS NOT NULL
       AND ($1::date - p.fecha_ultimo_control::date) BETWEEN 31 AND 40
       AND (p.proxima_cita IS NULL OR p.proxima_cita < $1::date)
@@ -301,7 +314,7 @@ const coberturaSql = `
       SELECT s.codigo_sisa, MIN(s.nombre) AS nombre
       FROM public.efectores_sisa s
       WHERE ${filtroEfector}
-        AND LOWER(TRIM(COALESCE(s.departamento, 'CAPITAL'))) = 'capital'
+        AND ${filtroZona}
         AND NULLIF(TRIM(s.codigo_sisa), '') IS NOT NULL
       GROUP BY s.codigo_sisa
     ), actividad AS (
@@ -416,15 +429,6 @@ const coberturaSql = `
     FROM base
     GROUP BY localidad, departamento
     ORDER BY SUM(embarazos) DESC, localidad, departamento;
-  `;
-
-  const topInteriorSql = `${territorialGeoCte}
-    SELECT codigo_sisa, efector, departamento, localidad, embarazos, controladas
-    FROM base
-    WHERE departamento NOT IN ('CAPITAL', 'SIN DEPARTAMENTO IDENTIFICADO', 'TERRITORIO EN CONFLICTO')
-      AND embarazos > 0
-    ORDER BY embarazos DESC, efector
-    LIMIT 30;
   `;
 
   try {
@@ -614,7 +618,7 @@ const coberturaSql = `
       });
     }
 
-    // Unir departamentos de T1 y T0 (para incluir los que tenían casos en T0 y quedaron en 0 en T1)
+    // Unir departamentos de T1 y T0
     const allDepts = new Map<string, { nombre: string; embarazos: number; controladas: number; efectores: number; embarazosAnt: number; controladasAnt: number }>();
     for (const row of departamentosResT1.rows as DbRow[]) {
       const nombre = stringValue(row.departamento);
@@ -801,7 +805,7 @@ const coberturaSql = `
         territorial
       }
     });
-    } catch (error) {
+  } catch (error) {
     console.error("Error obteniendo estadísticas V2:", error);
     return NextResponse.json({ error: "Error en DB" }, { status: 500 });
   }
