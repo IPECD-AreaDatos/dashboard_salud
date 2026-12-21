@@ -189,7 +189,11 @@ export default function StatsV2Page() {
 
       return {
         name: r.capsName || "",
-        short: (r.capsName || "").replace(/C\.A\.P\.S\.|S\.A\.P\.S\./gi, "").trim(),
+        short: (r.capsName || "")
+          .replace(/^"+|"+$/g, "")
+          .replace(/""/g, '"')
+          .replace(/C\.A\.P\.S\.|S\.A\.P\.S\./gi, "")
+          .trim(),
         p0,
         p1,
         ctrlAct: r.ctrlAct || 0,
@@ -247,12 +251,32 @@ export default function StatsV2Page() {
     return v >= 85 ? "#356F23" : v >= 70 ? "#8A5A00" : "#6F0603";
   };
 
-  // Ranking de Cobertura
-  const rankingRows = useMemo(() => {
-    return [...resumenEfectores]
-      .filter(r => r.p1 >= (tipoEfector === "SAPS" ? 5 : 1))
-      .sort((a, b) => b.cov - a.cov);
-  }, [resumenEfectores, tipoEfector]);
+  const [mostrarTodosRanking, setMostrarTodosRanking] = useState(false);
+
+  // Al cambiar entre CAPS y SAPS, volver a la vista compacta
+  useEffect(() => {
+    setMostrarTodosRanking(false);
+  }, [tipoEfector]);
+
+  // Ranking ordenado: primero con padrón y mayor cobertura/pacientes; sin padrón al final
+  const rankingRowsAll = useMemo(() => {
+    return [...resumenEfectores].sort((a, b) => {
+      const aHas = a.p1 > 0 ? 1 : 0;
+      const bHas = b.p1 > 0 ? 1 : 0;
+      if (aHas !== bHas) return bHas - aHas;
+      if (b.cov !== a.cov) return b.cov - a.cov;
+      if (b.p1 !== a.p1) return b.p1 - a.p1;
+      return a.short.localeCompare(b.short);
+    });
+  }, [resumenEfectores]);
+
+  const rankingConCobertura = rankingRowsAll.filter((r) => r.p1 > 0 && r.cov > 0);
+  const rankingCero = rankingRowsAll.filter((r) => r.p1 > 0 && r.cov === 0).length;
+  const rankingSinPadron = rankingRowsAll.filter((r) => r.p1 === 0).length;
+
+  const rankingRows = mostrarTodosRanking
+    ? rankingRowsAll
+    : rankingConCobertura.slice(0, 20);
 
   const cobSalud = v2?.coberturaSalud || { publica: 0, obraSocial: 0, sinRegistro: 0 };
 
@@ -1079,41 +1103,111 @@ export default function StatsV2Page() {
             </div>
           </div>
         </section>
-
-        {/* 7. Gráficos Inferiores: Ranking Horizontal de Cobertura y Cobertura de Salud */}
+{/* 7. Gráficos Inferiores: Ranking Horizontal de Cobertura y Cobertura de Salud */}
         <section className={styles.bottomChartsGrid}>
           {/* Ranking Horizontal con línea promedio */}
           <div className={styles.chartCard}>
             <h2 className={styles.chartTitle}>Cobertura de controles por {tipoEfector}</h2>
             <p className={styles.chartSub}>
-              Controles al día al {formatDateDisplay(data?.fechaCorte)} · comparado con el promedio {tipoEfector} ({pctCoberturaTotal}%, línea azul)
+              Controles al día al {formatDateDisplay(data?.fechaCorte)} ·{" "}
+              {mostrarTodosRanking
+                ? `${rankingRows.length} efectores`
+                : `${rankingRows.length} con cobertura`}{" "}
+              · comparado con el promedio {tipoEfector} ({pctCoberturaTotal}%, línea azul)
             </p>
 
             <div className={styles.rankingContainer}>
               {rankingRows.map((c: any, idx: number) => {
-                const barColor = c.cov >= 85 ? "#356F23" : c.cov >= 70 ? "#FAAE05" : "#EA2F09";
-                const textColor = c.cov >= 85 ? "#356F23" : c.cov >= 70 ? "#8A5A00" : "#6F0603";
+                const sinPadron = c.p1 === 0;
+                const barColor = sinPadron ? "#D6D5D2" : c.cov >= 85 ? "#356F23" : c.cov >= 70 ? "#FAAE05" : "#EA2F09";
+                const textColor = sinPadron ? "#8A8885" : c.cov >= 85 ? "#356F23" : c.cov >= 70 ? "#8A5A00" : "#6F0603";
 
                 return (
-                  <div key={idx} className={styles.rankingRow}>
-                    <span className={styles.rankingName} title={c.name}>{c.short}</span>
+                  <div
+                    key={idx}
+                    className={styles.rankingRow}
+                    title={`${c.name} · Padrón: ${c.p1} · Controladas: ${c.ctrlAct}`}
+                  >
+                    <span className={styles.rankingName}>{c.short}</span>
                     <div className={styles.rankingBarTrack}>
+                      {!sinPadron && (
+                        <div
+                          className={mergeClassNames(
+                            styles.rankingBarFill,
+                            classesForStyle({ width: `${Math.min(100, Math.max(0, c.cov))}%`, background: barColor })
+                          )}
+                        />
+                      )}
                       <div
-                        className={mergeClassNames(styles.rankingBarFill, classesForStyle({ width: `${Math.min(100, Math.max(0, c.cov))}%`, background: barColor }))}
-
-                      />
-                      <div
-                        className={mergeClassNames(styles.avgLine, classesForStyle({ left: `${Math.min(100, Math.max(0, parseFloat(pctCoberturaTotal.replace(",", "."))))}%` }))}
-
+                        className={mergeClassNames(
+                          styles.avgLine,
+                          classesForStyle({ left: `${Math.min(100, Math.max(0, parseFloat(pctCoberturaTotal.replace(",", "."))))}%` })
+                        )}
                       />
                     </div>
-                    <span className={classesForStyle({ fontWeight: 700, color: textColor, textAlign: "right" })}>{c.covTxt}</span>
+                    <span className={classesForStyle({ fontWeight: 700, color: textColor, textAlign: "right", fontSize: sinPadron ? "11px" : "inherit", whiteSpace: "nowrap" })}>
+                      {sinPadron ? "S/D" : c.covTxt}
+                    </span>
                   </div>
                 );
               })}
             </div>
 
-            <div className={classesForStyle({ display: "flex", gap: 16, marginTop: 16, fontSize: 13, color: "#5E5D5B" })}>
+            {(rankingCero > 0 || rankingSinPadron > 0) && (
+              <div
+                className={classesForStyle({
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 12,
+                  marginTop: 20,
+                  paddingTop: 14,
+                  borderTop: "1px solid #E2E8F0",
+                  fontSize: 13,
+                  color: "#5E5D5B",
+                })}
+              >
+                <span>
+                  {mostrarTodosRanking
+                    ? `Mostrando los ${rankingRowsAll.length} efectores del catálogo.`
+                    : `No se grafican: ${rankingCero} con 0,0% de cobertura y ${rankingSinPadron} sin padrón activo.`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMostrarTodosRanking((v) => !v)}
+                  className={classesForStyle({
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 8,
+                    backgroundColor: mostrarTodosRanking ? "#7890A8" : "#2B4C7E",
+                    color: "#FFFFFF",
+                    border: 0,
+                    borderRadius: 6,
+                    padding: "10px 16px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  })}
+                >
+                  <span>
+                    {mostrarTodosRanking
+                      ? "Mostrar solo con cobertura"
+                      : `Ver los ${rankingRowsAll.length} efectores`}
+                  </span>
+                  <ChevronDown
+                    size={16}
+                    strokeWidth={2.2}
+                    className={classesForStyle({
+                      transform: mostrarTodosRanking ? "rotate(180deg)" : "none",
+                      transition: "transform 0.2s ease",
+                    })}
+                  />
+                </button>
+              </div>
+            )}
+
+            <div className={classesForStyle({ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 16, fontSize: 13, color: "#5E5D5B" })}>
               <span className={classesForStyle({ display: "inline-flex", alignItems: "center", gap: 6 })}>
                 <span className={classesForStyle({ width: 12, height: 10, borderRadius: 2, background: "#356F23" })} /> Bien (&ge;85%)
               </span>
@@ -1122,6 +1216,9 @@ export default function StatsV2Page() {
               </span>
               <span className={classesForStyle({ display: "inline-flex", alignItems: "center", gap: 6 })}>
                 <span className={classesForStyle({ width: 12, height: 10, borderRadius: 2, background: "#EA2F09" })} /> Crítico (&lt;70%)
+              </span>
+              <span className={classesForStyle({ display: "inline-flex", alignItems: "center", gap: 6 })}>
+                <span className={classesForStyle({ width: 12, height: 10, borderRadius: 2, background: "#D6D5D2" })} /> Sin padrón activo (S/D)
               </span>
             </div>
           </div>
