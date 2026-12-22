@@ -74,6 +74,17 @@ export default function StatsV2Page() {
   const [sortKey, setSortKey] = useState<"name" | "pad" | "cov" | "seg">("cov");
   const [sortAsc, setSortAsc] = useState<boolean>(false);
 
+  // Filtros de ubicación y búsqueda (para Interior)
+  const [filtroDepto, setFiltroDepto] = useState<string>("TODOS");
+  const [filtroLoc, setFiltroLoc] = useState<string>("TODAS");
+  const [busquedaCentro, setBusquedaCentro] = useState<string>("");
+
+  useEffect(() => {
+    setFiltroDepto("TODOS");
+    setFiltroLoc("TODAS");
+    setBusquedaCentro("");
+  }, [tipoEfector]);
+
   const handleSort = (key: "name" | "pad" | "cov" | "seg") => {
     if (sortKey === key) {
       setSortAsc(!sortAsc);
@@ -190,6 +201,8 @@ export default function StatsV2Page() {
           .replace(/""/g, '"')
           .replace(/C\.A\.P\.S\.|S\.A\.P\.S\./gi, "")
           .trim(),
+        departamento: r.departamento || "SIN DATO",
+        localidad: r.localidad || "SIN DATO",
         p0,
         p1,
         ctrlAct: r.ctrlAct || 0,
@@ -207,8 +220,43 @@ export default function StatsV2Page() {
     });
   }, [data?.resumenCaps]);
 
+  // Opciones únicas de Departamentos y Localidades según los datos cargados
+  const opcionesDeptos = useMemo(() => {
+    const set = new Set<string>();
+    resumenEfectores.forEach((r: any) => {
+      if (r.departamento && r.departamento !== "SIN DATO") set.add(r.departamento);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [resumenEfectores]);
+
+  const opcionesLocalidades = useMemo(() => {
+    const set = new Set<string>();
+    resumenEfectores.forEach((r: any) => {
+      if (filtroDepto !== "TODOS" && r.departamento !== filtroDepto) return;
+      if (r.localidad && r.localidad !== "SIN DATO") set.add(r.localidad);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [resumenEfectores, filtroDepto]);
+
+  const filteredRows = useMemo(() => {
+    const q = busquedaCentro.trim().toLowerCase();
+    return resumenEfectores.filter((r: any) => {
+      if (tipoEfector === "INTERIOR") {
+        if (filtroDepto !== "TODOS" && r.departamento !== filtroDepto) return false;
+        if (filtroLoc !== "TODAS" && r.localidad !== filtroLoc) return false;
+      }
+      if (q) {
+        const matchNombre = r.name.toLowerCase().includes(q);
+        const matchDepto = (r.departamento || "").toLowerCase().includes(q);
+        const matchLoc = (r.localidad || "").toLowerCase().includes(q);
+        if (!matchNombre && !matchDepto && !matchLoc) return false;
+      }
+      return true;
+    });
+  }, [resumenEfectores, tipoEfector, filtroDepto, filtroLoc, busquedaCentro]);
+
   const sortedRows = useMemo(() => {
-    return [...resumenEfectores].sort((a, b) => {
+    return [...filteredRows].sort((a, b) => {
       let valA: any = a[sortKey];
       let valB: any = b[sortKey];
 
@@ -221,7 +269,7 @@ export default function StatsV2Page() {
       if (valA > valB) return sortAsc ? 1 : -1;
       return 0;
     });
-  }, [resumenEfectores, sortKey, sortAsc]);
+  }, [filteredRows, sortKey, sortAsc]);
 
   // Totales
   const totalBase = resumenEfectores.reduce((acc: number, r: any) => acc + r.p1, 0);
@@ -1006,6 +1054,59 @@ export default function StatsV2Page() {
         <section className={styles.desempenoCard}>
           <h2 className={styles.tableTitle}>Desempeño por {tipoLabel}</h2>
 
+          {tipoEfector === "INTERIOR" && (
+            <div className={styles.interiorFiltersBar}>
+              <input
+                type="text"
+                placeholder="Buscar centro, localidad o departamento..."
+                value={busquedaCentro}
+                onChange={(e) => setBusquedaCentro(e.target.value)}
+                className={styles.interiorSearchInput}
+              />
+
+              <select
+                value={filtroDepto}
+                onChange={(e) => {
+                  setFiltroDepto(e.target.value);
+                  setFiltroLoc("TODAS");
+                }}
+                className={styles.interiorSelect}
+                aria-label="Filtrar por departamento"
+              >
+                <option value="TODOS">Todos los departamentos ({opcionesDeptos.length})</option>
+                {opcionesDeptos.map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+
+              <select
+                value={filtroLoc}
+                onChange={(e) => setFiltroLoc(e.target.value)}
+                className={styles.interiorSelect}
+                aria-label="Filtrar por localidad"
+              >
+                <option value="TODAS">Todas las localidades ({opcionesLocalidades.length})</option>
+                {opcionesLocalidades.map((l) => (
+                  <option key={l} value={l}>{l}</option>
+                ))}
+              </select>
+
+              {(filtroDepto !== "TODOS" || filtroLoc !== "TODAS" || busquedaCentro) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFiltroDepto("TODOS");
+                    setFiltroLoc("TODAS");
+                    setBusquedaCentro("");
+                  }}
+                  className={styles.interiorClearBtn}
+                >
+                  Limpiar filtros
+                </button>
+              )}
+            </div>
+          )}
+
           <div className={styles.tableScrollWrapper}>
             <div className={classesForStyle({ minWidth: 760 })}>
               <div className={`${styles.tableGridHeader} ${styles.stickyHeader}`}>
@@ -1032,7 +1133,14 @@ export default function StatsV2Page() {
               ) : (
                 sortedRows.map((r: any, idx: number) => (
                   <div key={idx} className={styles.tableGridRow}>
-                    <span className={classesForStyle({ fontWeight: 600 })}>{r.name}</span>
+                    <div className={classesForStyle({ display: "flex", flexDirection: "column", gap: "2px" })}>
+                      <span className={classesForStyle({ fontWeight: 600 })}>{r.name}</span>
+                      {tipoEfector === "INTERIOR" && (
+                        <span className={classesForStyle({ fontSize: "11px", color: "#64748B", fontWeight: 400 })}>
+                          {r.departamento} · {r.localidad}
+                        </span>
+                      )}
+                    </div>
                     <span className={classesForStyle({ textAlign: "center" })}>
                       <span className={classesForStyle({ color: "#5E5D5B" })}>{r.p0} → </span>
                       <b>{r.p1}</b>

@@ -85,6 +85,8 @@ export async function GET(request: Request) {
       SELECT
         s.codigo_sisa,
         MIN(TRIM(s.nombre)) AS nombre,
+        MIN(NULLIF(UPPER(TRIM(s.departamento)), '')) AS departamento,
+        MIN(NULLIF(UPPER(TRIM(COALESCE(NULLIF(TRIM(s.ciudad), ''), s.localidad))), '')) AS localidad,
         MAX(u.ultimo_acceso) AS ultimo_acceso
       FROM public.efectores_sisa s
       LEFT JOIN (
@@ -146,6 +148,8 @@ export async function GET(request: Request) {
     SELECT
       e.codigo_sisa,
       e.nombre AS caps_name,
+      COALESCE(e.departamento, 'SIN DATO') AS departamento,
+      COALESCE(e.localidad, 'SIN DATO') AS localidad,
       (SELECT fecha_t1 FROM fecha_actual) AS fecha_t1,
       (SELECT fecha_t0 FROM fecha_anterior) AS fecha_t0,
       e.ultimo_acceso,
@@ -563,6 +567,8 @@ export async function GET(request: Request) {
       return {
         capsName: stringValue(row.caps_name),
         codigoSisa: stringValue(row.codigo_sisa),
+        departamento: stringValue(row.departamento) || "SIN DATO",
+        localidad: stringValue(row.localidad) || "SIN DATO",
         fechaT1: dateValue(row.fecha_t1),
         fechaT0: dateValue(row.fecha_t0),
         padronAnt,
