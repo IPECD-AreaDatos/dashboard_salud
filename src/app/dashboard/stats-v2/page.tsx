@@ -203,6 +203,7 @@ export default function StatsV2Page() {
           .trim(),
         departamento: r.departamento || "SIN DATO",
         localidad: r.localidad || "SIN DATO",
+        segAbs: r.absSeguimientoAdecuado || 0,
         p0,
         p1,
         ctrlAct: r.ctrlAct || 0,
@@ -271,7 +272,24 @@ export default function StatsV2Page() {
     });
   }, [filteredRows, sortKey, sortAsc]);
 
-  // Totales
+  // Totales dinámicos solo de las filas visibles/filtradas en la tabla
+  const tableTotalP0 = sortedRows.reduce((acc: number, r: any) => acc + r.p0, 0);
+  const tableTotalBase = sortedRows.reduce((acc: number, r: any) => acc + r.p1, 0);
+  const tableTotalCtrl = sortedRows.reduce((acc: number, r: any) => acc + r.ctrlAct, 0);
+  const tableTotalSegAbs = sortedRows.reduce((acc: number, r: any) => acc + r.segAbs, 0);
+
+  const tablePctCobertura = tableTotalBase > 0
+    ? ((tableTotalCtrl * 100) / tableTotalBase).toFixed(1).replace(".", ",")
+    : "0,0";
+  const tablePctSegAdecuado = tableTotalBase > 0
+    ? ((tableTotalSegAbs * 100) / tableTotalBase).toFixed(1).replace(".", ",")
+    : "0,0";
+
+  const hayFiltroTabla =
+    tipoEfector === "INTERIOR" &&
+    (filtroDepto !== "TODOS" || filtroLoc !== "TODAS" || busquedaCentro.trim() !== "");
+
+  // Totales globales (para las cards KPI y gráficos de arriba)
   const totalBase = resumenEfectores.reduce((acc: number, r: any) => acc + r.p1, 0);
   const totalP0 = resumenEfectores.reduce((acc: number, r: any) => acc + r.p0, 0);
   const totalCtrl = resumenEfectores.reduce((acc: number, r: any) => acc + r.ctrlAct, 0);
@@ -1189,13 +1207,17 @@ export default function StatsV2Page() {
               )}
 
               <div className={`${styles.tableGridFooter} ${styles.stickyFooter}`}>
-                <span>Total {tipoLabel} ({sortedRows.length})</span>
-                <span className={classesForStyle({ textAlign: "center" })}>
-                  <span className={classesForStyle({ color: "#5E5D5B", fontWeight: 500 })}>{totalP0} → </span>
-                  {totalBase}
+                <span>
+                  {hayFiltroTabla
+                    ? `Total filtrado (${sortedRows.length})`
+                    : `Total ${tipoLabel} (${sortedRows.length})`}
                 </span>
-                <span className={classesForStyle({ textAlign: "center" })}>{pctCoberturaTotal}%</span>
-                <span className={classesForStyle({ textAlign: "center" })}>{pctSeguimientoAdecuadoTxt}</span>
+                <span className={classesForStyle({ textAlign: "center" })}>
+                  <span className={classesForStyle({ color: "#5E5D5B", fontWeight: 500 })}>{tableTotalP0} → </span>
+                  {tableTotalBase}
+                </span>
+                <span className={classesForStyle({ textAlign: "center" })}>{tablePctCobertura}%</span>
+                <span className={classesForStyle({ textAlign: "center" })}>{tablePctSegAdecuado}%</span>
                 <span className={classesForStyle({ color: "#5E5D5B", fontWeight: 500 })}>—</span>
               </div>
             </div>
