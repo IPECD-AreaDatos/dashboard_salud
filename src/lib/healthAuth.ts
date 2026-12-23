@@ -1,3 +1,4 @@
+import { REGION_2_ROLE } from './patientScope';
 import { getServerSession } from 'next-auth';
 import type { Session } from 'next-auth';
 import { NextResponse } from 'next/server';
@@ -12,6 +13,8 @@ type HealthAuthResult =
   | { ok: false; response: NextResponse };
 
 export const DASHBOARD_ROLES = ['Administrador', 'Coordinador', 'Centro de Salud', 'Maternidad', 'Supervisora', 'Lectura'];
+
+export const PATIENT_MANAGEMENT_ROLES = [...DASHBOARD_ROLES, REGION_2_ROLE];
 
 export async function requireHealthSession(allowedRoles: readonly string[] = [...DASHBOARD_ROLES, 'Primeros Latidos']): Promise<HealthAuthResult> {
   const session = await getServerSession(authOptions) as HealthSession | null;

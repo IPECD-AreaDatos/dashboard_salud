@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { DASHBOARD_ROLES, requireHealthSession } from "@/lib/healthAuth";
+import { PATIENT_MANAGEMENT_ROLES, requireHealthSession } from "@/lib/healthAuth";
+import { region2PatientScope } from '@/lib/patientScope';
 import { query } from "@/lib/db";
 
 function jsonNoStore(body: unknown) {
@@ -7,7 +8,7 @@ function jsonNoStore(body: unknown) {
 }
 
 export async function GET(request: Request) {
-  const auth = await requireHealthSession(DASHBOARD_ROLES);
+  const auth = await requireHealthSession(PATIENT_MANAGEMENT_ROLES);
   if (!auth.ok) return auth.response;
   const { searchParams } = new URL(request.url);
   const rawSearchTerm = searchParams.get("q")?.trim() ?? "";
@@ -18,16 +19,18 @@ export async function GET(request: Request) {
   }
 
   try {
+    const scope = region2PatientScope(auth.session.user.role, 1);
     const sqlQuery = `
       SELECT p.dni, p.nombre, p.apellido
       FROM pacientes_gold p
       WHERE p.dni = $1
         AND fecha_probable_parto >= (CURRENT_DATE - INTERVAL '30 days')
         AND en_red_perinatal_msp = true
+        AND ${scope.sql}
       LIMIT 1
     `;
 
-    const result = await query(sqlQuery, [dni]);
+    const result = await query(sqlQuery, [dni, ...scope.params]);
 
     const rows = Array.isArray(result) ? result : (result as any).rows;
     if (!rows) return jsonNoStore([]);

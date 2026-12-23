@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
+import { region2PatientScope } from '@/lib/patientScope';
 import { pool, query } from "@/lib/db";
-import { DASHBOARD_ROLES, requireHealthSession } from "@/lib/healthAuth";
+import { PATIENT_MANAGEMENT_ROLES, requireHealthSession } from "@/lib/healthAuth";
 
 /**
 - GET: Obtiene el historial de contactos de una paciente específica (abierto a todo el padrón provincial al buscar por DNI).
  */
 export async function GET(request: Request) {
-  const auth = await requireHealthSession(DASHBOARD_ROLES);
+  const auth = await requireHealthSession(PATIENT_MANAGEMENT_ROLES);
   if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(request.url);
@@ -15,9 +16,11 @@ export async function GET(request: Request) {
   if (!dni || !/^\d{6,12}$/.test(dni)) return NextResponse.json({ error: "DNI inválido" }, { status: 400 });
 
   try {
+    const scope = region2PatientScope(auth.session.user.role, 1);
     const patient = await query(
-      `SELECT id, dni FROM pacientes_gold WHERE dni = $1 AND embarazo_en_curso = true LIMIT 1`,
-      [dni]
+      `SELECT p.id, p.dni FROM pacientes_gold p
+       WHERE p.dni = $1 AND p.embarazo_en_curso = true AND ${scope.sql} LIMIT 1`,
+      [dni, ...scope.params]
     );
     if (!patient.rows.length) return NextResponse.json([], { headers: { "Cache-Control": "no-store" } });
 
@@ -38,8 +41,9 @@ export async function GET(request: Request) {
     );
 
     const res = await query(
-      `SELECT s.* FROM seguimientos s WHERE s.paciente_id = $1 ORDER BY s.fecha_contacto DESC LIMIT 100`,
-      [patient.rows[0].id]
+      `SELECT s.* FROM seguimientos s JOIN pacientes_gold p ON p.id = s.paciente_id
+       WHERE p.id = $1 AND ${scope.sql} ORDER BY s.fecha_contacto DESC LIMIT 100`,
+      [patient.rows[0].id, ...scope.params]
     );
     return NextResponse.json(res.rows, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
@@ -52,7 +56,7 @@ export async function GET(request: Request) {
 - POST: Registra un nuevo contacto (permite registrar seguimiento a pacientes de otros centros si fueron buscadas por DNI).
  */
 export async function POST(request: Request) {
-  const auth = await requireHealthSession(DASHBOARD_ROLES);
+  const auth = await requireHealthSession(PATIENT_MANAGEMENT_ROLES);
   if (!auth.ok) return auth.response;
   const session = auth.session;
 
@@ -101,11 +105,7 @@ export async function POST(request: Request) {
         typeof observaciones !== "string" || observaciones.length > 2000 || !fechaValida) {
       return NextResponse.json({ error: "Datos de seguimiento inválidos" }, { status: 400 });
     }
-    const permitted = await query(`SELECT id, dni FROM pacientes_gold p WHERE p.dni = $1 AND embarazo_en_curso = true LIMIT 1`, [paciente_dni.trim()]);
-    if (!permitted.rows.length) {
-      return NextResponse.json({ error: "Paciente no encontrada o sin embarazo activo" }, { status: 404 });
-    }
-    const pacienteId = permitted.rows[0].id;
+    const scope = region2PatientScope(session.user.role, 1);
 
     const sql = `
       INSERT INTO seguimientos (
@@ -128,8 +128,7 @@ export async function POST(request: Request) {
 
     const cita = proxima_cita ? proxima_cita : null;
 
-    const params = [
-      pacienteId,
+    const contactParams = [
       contacto_logrado,
       medio_contacto,
       persona_contactada,
@@ -143,7 +142,17 @@ export async function POST(request: Request) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const result = await client.query(sql, params);
+      const permitted = await client.query(
+        `SELECT p.id, p.dni FROM pacientes_gold p
+         WHERE p.dni = $1 AND p.embarazo_en_curso = true AND ${scope.sql} LIMIT 1 FOR UPDATE`,
+        [paciente_dni.trim(), ...scope.params]
+      );
+      if (!permitted.rows.length) {
+        await client.query('ROLLBACK');
+        return NextResponse.json({ error: "Paciente no encontrada o sin embarazo activo" }, { status: 404 });
+      }
+      const pacienteId = permitted.rows[0].id;
+      const result = await client.query(sql, [pacienteId, ...contactParams]);
       if (contacto_logrado) {
         await client.query('UPDATE pacientes_gold SET ultimo_contacto_at = CURRENT_TIMESTAMP WHERE id = $1', [pacienteId]);
       }

@@ -1,5 +1,7 @@
 /*src/app/dashboard/page.tsx*/
 "use client";
+
+import { REGION_2_ROLE } from '@/lib/patientScope';
 import { Suspense, useState, useEffect, useMemo } from "react";
 import { registrarLog } from "@/lib/analytics";
 import styles from "./Dashboard.module.css";
@@ -104,6 +106,7 @@ function SeguimientoPageContent() {
   const { data: session, status } = useSession();
   const router = useRouter();
   const userRole = session?.user?.role;
+  const isRegional = userRole === REGION_2_ROLE;
 
   useEffect(() => {
     if (status === "authenticated" && userRole === "Primeros Latidos") {
@@ -117,11 +120,11 @@ function SeguimientoPageContent() {
   const puedeVerFppCumplida =
     userRole === 'Centro de Salud' ||
     userRole === 'Maternidad' ||
-    userRole === 'Coordinador' ||
+    userRole === 'Coordinador' || isRegional ||
     userRole === 'Administrador';
   const [vistaFppCumplida, setVistaFppCumplida] = useState(false);
 
-  const verColumnasAmpliadas = !isSupervisora && (userRole === 'Administrador' || userRole === 'Coordinador' || userRole?.toLowerCase() === 'lectura' || userRole === 'Maternidad');
+  const verColumnasAmpliadas = !isSupervisora && (userRole === 'Administrador' || userRole === 'Coordinador' || isRegional || userRole?.toLowerCase() === 'lectura' || userRole === 'Maternidad');
   const tableColumnCount = verColumnasAmpliadas ? 18 : 9;
 
 

@@ -1,3 +1,5 @@
+import { REGION_2_RANK, REGION_2_ROLE } from './patientScope';
+
 const IMI_SSO_BASE_URL = (process.env.IMI_SSO_BASE_URL || 'http://127.0.0.1:39001').replace(/\/$/, '');
 
 export type CentralHealthUser = {
@@ -47,7 +49,7 @@ export async function verifyCentralHealthUser(token: string | undefined): Promis
       .map(part => part.trim())
       .join(' ') || session.usuario;
     const rango = String(salud?.rango || '').toLowerCase();
-    if (!['admin','coordinador','centro-salud','maternidad','lectura','supervisora','primeros-latidos'].includes(rango)) {
+    if (!['admin','coordinador','centro-salud','maternidad','lectura','supervisora','primeros-latidos',REGION_2_RANK].includes(rango)) {
       console.warn('Salud SSO: sin rango de Salud compatible');
       return { status: 'unauthorized' };
     }
@@ -69,6 +71,7 @@ export async function verifyCentralHealthUser(token: string | undefined): Promis
 
     const roleByRange: Record<string, string> = {
       coordinador: 'Coordinador',
+      [REGION_2_RANK]: REGION_2_ROLE,
       'centro-salud': 'Centro de Salud',
       maternidad: 'Maternidad',
       lectura: 'Lectura',
