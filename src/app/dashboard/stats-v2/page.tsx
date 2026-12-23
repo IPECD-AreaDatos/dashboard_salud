@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import dynamic from "next/dynamic";
+const MapaNBICapital = dynamic(() => import("@/components/MapaNBICapital"), { ssr: false });
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
@@ -1839,6 +1841,14 @@ export default function StatsV2Page() {
           <p className={classesForStyle({ margin: "16px 0 0", fontSize: 12, lineHeight: 1.5, color: "#64748B" })}>
             Fuente: snapshot final {territorial?.batchId || "sin lote informado"} · {territorialResumen?.embarazosSinSisa || 0} embarazos sin código SISA y {territorialResumen?.codigosSinCatalogo || 0} códigos sin coincidencia en el catálogo. La ausencia de control reportado no demuestra ausencia de atención.
           </p>
+        </section>
+
+        <section className={mergeClassNames(styles.chartCard, classesForStyle({ marginTop: 24 }))}>
+          <h2 className={styles.chartTitle}>Mapa NBI por radio censal (Capital)</h2>
+          <p className={styles.chartSub}>
+            Distribución de hogares con Necesidades Básicas Insatisfechas (% NBI) — Fuente: INDEC.
+          </p>
+          <MapaNBICapital />
         </section>
       </main>
     </div>
