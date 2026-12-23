@@ -1,3 +1,5 @@
+import { REGION_2_ROLE, region2PatientScope } from './patientScope';
+
 type ScopedUser = {
   role?: string | null;
   sisa_code?: string | null;
@@ -7,6 +9,8 @@ type ScopedUser = {
 
 /** Mantiene el alcance del tablero y pasa sus valores por parámetros SQL. */
 export function dashboardScope(user: ScopedUser | undefined, offset = 0, includeDerivedCenter = false) {
+  if (user?.role === REGION_2_ROLE) return region2PatientScope(user.role, offset);
+
   const params: unknown[] = [];
   const bind = (value: unknown) => {
     params.push(value);

@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
-import { DASHBOARD_ROLES, requireHealthSession } from "@/lib/healthAuth";
+import { PATIENT_MANAGEMENT_ROLES, requireHealthSession } from "@/lib/healthAuth";
+import { REGION_2_ROLE } from '@/lib/patientScope';
 import { dashboardScope } from "@/lib/dashboardScope";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const auth = await requireHealthSession(DASHBOARD_ROLES);
+  const auth = await requireHealthSession(PATIENT_MANAGEMENT_ROLES);
   if (!auth.ok) return auth.response;
   const session = auth.session;
+  const isRegional = session.user.role === REGION_2_ROLE;
   if (session?.user?.role === 'Centro de Salud' && !session.user.sisa_code && !session.user.cuie_code) {
     return NextResponse.json({ error: 'La cuenta no tiene centro asignado' }, { status: 403 });
   }
@@ -45,7 +47,7 @@ export async function GET(request: Request) {
     }
 
     const scope = dashboardScope(session.user, statsParams.length);
-    const securityClause = session.user?.role === 'Centro de Salud' || session.user?.role === 'Maternidad'
+    const securityClause = isRegional || session.user?.role === 'Centro de Salud' || session.user?.role === 'Maternidad'
       ? ` AND ${scope.sql}` : '';
     statsParams.push(...scope.params);
 
@@ -344,8 +346,10 @@ export async function GET(request: Request) {
     const promises = [
       query(chartsKpiSql, statsParams),
       query(cardsKpiSql, statsParams),
-      query(capsUnificadaSql),
-      query(`SELECT MAX(ingestion_at) as fecha FROM pacientes_gold`),
+      isRegional ? Promise.resolve({ rows: [] }) : query(capsUnificadaSql),
+      isRegional
+        ? query(`SELECT MAX(p.ingestion_at) as fecha FROM pacientes_gold p WHERE ${dashboardScope(session.user).sql}`, dashboardScope(session.user).params)
+        : query(`SELECT MAX(ingestion_at) as fecha FROM pacientes_gold`),
       query(edadGestacionalV1Sql, statsParams),
       query(coberturaV1Sql, statsParams)
     ];

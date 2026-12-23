@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
-import { DASHBOARD_ROLES, requireHealthSession } from "@/lib/healthAuth";
+import { PATIENT_MANAGEMENT_ROLES, requireHealthSession } from "@/lib/healthAuth";
+import { REGION_2_ROLE } from '@/lib/patientScope';
 import { dashboardScope } from "@/lib/dashboardScope";
 
 /**
@@ -8,7 +9,7 @@ import { dashboardScope } from "@/lib/dashboardScope";
  * Si no se encuentran resultados con los filtros estrictos, aplica un fallback automático.
  */
 export async function GET(request: Request) {
-  const auth = await requireHealthSession(DASHBOARD_ROLES);
+  const auth = await requireHealthSession(PATIENT_MANAGEMENT_ROLES);
   if (!auth.ok) return auth.response;
   const session = auth.session;
   if (session?.user?.role === 'Centro de Salud' && !session.user.sisa_code && !session.user.cuie_code) return NextResponse.json({ error: 'La cuenta no tiene centro asignado' }, { status: 403 });
@@ -34,7 +35,8 @@ export async function GET(request: Request) {
     const fppCumplida = searchParams.get("fppCumplida") === "true";
 
     const scope = dashboardScope(session.user, 0, true);
-    const hasScope = userRole === 'Centro de Salud' || userRole === 'Maternidad';
+    const isRegional = userRole === REGION_2_ROLE;
+    const hasScope = isRegional || userRole === 'Centro de Salud' || userRole === 'Maternidad';
     const securityClause = hasScope ? ` AND ${scope.sql}` : '';
 
     // 2. Obtener totales para las tarjetas del Dashboard
@@ -94,7 +96,7 @@ export async function GET(request: Request) {
 
     // Función auxiliar para armar la query y sus parámetros
     const ejecutarConsultaPacientes = async (aplicarRestriccionesGestión: boolean) => {
-      const params: any[] = !dni && hasScope ? [...scope.params] : [];
+      const params: any[] = hasScope && (!dni || isRegional) ? [...scope.params] : [];
       const fppCondition = dni
         ? `AND p.fecha_probable_parto >= (CURRENT_DATE - INTERVAL '30 days')`
         : fppCumplida
@@ -105,7 +107,7 @@ export async function GET(request: Request) {
         ${fppCondition}
         AND p.en_red_perinatal_msp = true`;
       
-      // 🌟 SI HAY BÚSQUEDA POR DNI, IGNORAMOS LA RESTRICCIÓN DE CENTRO (securityClause)
+      if (isRegional) whereClause += securityClause;
       if (dni) {
         if (exact) {
           params.push(dni.trim());
@@ -116,7 +118,7 @@ export async function GET(request: Request) {
         }
       } else {
         // Si NO busca por DNI, aplicamos el scope estricto del centro de salud
-        whereClause += securityClause;
+        if (!isRegional) whereClause += securityClause;
 
         if (excluirDerivadas) {
           whereClause += ` AND (nombre_centro_derivado IS NULL OR nombre_centro_derivado = '')`;
@@ -321,7 +323,9 @@ export async function GET(request: Request) {
       };
     });
 
-    const fechaRes = await query("SELECT MAX(ingestion_at) as ultima_actualizacion FROM pacientes_gold");
+    const fechaRes = isRegional
+      ? await query(`SELECT MAX(p.ingestion_at) as ultima_actualizacion FROM pacientes_gold p WHERE ${scope.sql}`, scope.params)
+      : await query("SELECT MAX(ingestion_at) as ultima_actualizacion FROM pacientes_gold");
     
     return NextResponse.json({
       data: pacientes,
